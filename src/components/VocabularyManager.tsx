@@ -15,7 +15,7 @@ interface Props {
 
 const PAGE_SIZE = 8;
 
-type QuizFilter = "all" | "kanji" | "typing" | "both" | "disabled";
+type QuizFilter = "all" | "kanji" | "typing" | "both" | "disabled" | "skipped";
 
 const QUIZ_FILTERS: { value: QuizFilter; label: string }[] = [
   { value: "all", label: "All" },
@@ -23,6 +23,7 @@ const QUIZ_FILTERS: { value: QuizFilter; label: string }[] = [
   { value: "typing", label: "Typing Quiz" },
   { value: "both", label: "All Quizzes" },
   { value: "disabled", label: "Disabled" },
+  { value: "skipped", label: "Skipped" },
 ];
 
 function matchesQuizFilter(word: VocabularyEntry, filter: QuizFilter): boolean {
@@ -35,6 +36,8 @@ function matchesQuizFilter(word: VocabularyEntry, filter: QuizFilter): boolean {
       return word.inKanjiQuiz && word.inTypingQuiz;
     case "disabled":
       return !word.inKanjiQuiz && !word.inTypingQuiz;
+    case "skipped":
+      return word.skip;
     default:
       return true;
   }
@@ -60,6 +63,7 @@ function VocabularyManager({ words, onChange }: Props) {
   const [katakana, setKatakana] = useState("");
   const [inKanjiQuiz, setInKanjiQuiz] = useState(true);
   const [inTypingQuiz, setInTypingQuiz] = useState(true);
+  const [skip, setSkip] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [page, setPage] = useState(1);
@@ -69,6 +73,17 @@ function VocabularyManager({ words, onChange }: Props) {
   const [bulkMessage, setBulkMessage] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const romajiInputRef = useRef<HTMLInputElement | null>(null);
+
+  // While adding a brand-new word (not editing an existing one), the Kanji
+  // Quiz checkbox tracks whether BOTH romaji and kanji are filled in rather
+  // than being an independent choice — it can't be turned on for a word
+  // that doesn't yet qualify. Editing an existing word leaves it fully manual,
+  // since a word can legitimately keep its romaji/kanji while deliberately
+  // sitting out of the Kanji Quiz (e.g. a disabled word). Derived during
+  // render rather than synced via an effect, since it's just a function of
+  // state that's already there.
+  const canAutoJoinKanjiQuiz = Boolean(romaji.trim() && kanji.trim());
+  const kanjiQuizChecked = editingId === null ? canAutoJoinKanjiQuiz : inKanjiQuiz;
 
   const normalizedSearch = search.trim().toLowerCase();
   const filteredWords = words.filter((w) => {
@@ -107,6 +122,37 @@ function VocabularyManager({ words, onChange }: Props) {
   const selectedCount = selectedIds.size;
   const allFilteredSelected =
     filteredWords.length > 0 && filteredWords.every((w) => selectedIds.has(w.id));
+  const allFilteredSkipped =
+    filteredWords.length > 0 && filteredWords.every((w) => w.skip);
+  const allPageSkipped = pagedWords.length > 0 && pagedWords.every((w) => w.skip);
+
+  const toggleSkipAll = () => {
+    const nextSkip = !allFilteredSkipped;
+    const verb = nextSkip ? "Skip" : "Un-skip";
+    if (
+      !window.confirm(
+        `${verb} all ${filteredWords.length} word${filteredWords.length === 1 ? "" : "s"} shown?`,
+      )
+    ) {
+      return;
+    }
+    const filteredIds = new Set(filteredWords.map((w) => w.id));
+    onChange(words.map((w) => (filteredIds.has(w.id) ? { ...w, skip: nextSkip } : w)));
+  };
+
+  const toggleSkipPage = () => {
+    const nextSkip = !allPageSkipped;
+    const verb = nextSkip ? "Skip" : "Un-skip";
+    if (
+      !window.confirm(
+        `${verb} all ${pagedWords.length} word${pagedWords.length === 1 ? "" : "s"} on this page?`,
+      )
+    ) {
+      return;
+    }
+    const pageIds = new Set(pagedWords.map((w) => w.id));
+    onChange(words.map((w) => (pageIds.has(w.id) ? { ...w, skip: nextSkip } : w)));
+  };
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => {
@@ -197,8 +243,10 @@ function VocabularyManager({ words, onChange }: Props) {
     setKanji("");
     setHiragana("");
     setKatakana("");
-    setInKanjiQuiz(true);
+    // Kanji Quiz is left for the sync effect above to set once romaji/kanji
+    // are empty (i.e. false) — no need to set it here too.
     setInTypingQuiz(true);
+    setSkip(false);
     setEditingId(null);
     setError(null);
   };
@@ -215,7 +263,7 @@ function VocabularyManager({ words, onChange }: Props) {
       setError("Add at least a romaji or an English word.");
       return;
     }
-    if (inKanjiQuiz && (!trimmedRomaji || !trimmedKanji)) {
+    if (kanjiQuizChecked && (!trimmedRomaji || !trimmedKanji)) {
       setError("Kanji Quiz words need both a romaji and a kanji.");
       return;
     }
@@ -240,8 +288,9 @@ function VocabularyManager({ words, onChange }: Props) {
       kanji: trimmedKanji,
       hiragana: hiraganaList,
       katakana: katakanaList,
-      inKanjiQuiz,
+      inKanjiQuiz: kanjiQuizChecked,
       inTypingQuiz,
+      skip,
     };
 
     if (editingId) {
@@ -267,6 +316,7 @@ function VocabularyManager({ words, onChange }: Props) {
     setKatakana(formatReadings(word.katakana));
     setInKanjiQuiz(word.inKanjiQuiz);
     setInTypingQuiz(word.inTypingQuiz);
+    setSkip(word.skip);
     setError(null);
     romajiInputRef.current?.focus();
   };
@@ -274,6 +324,11 @@ function VocabularyManager({ words, onChange }: Props) {
   const handleDelete = (id: string) => {
     onChange(words.filter((w) => w.id !== id));
     if (editingId === id) resetForm();
+  };
+
+  const handleToggleSkip = (id: string, nextSkip: boolean) => {
+    onChange(words.map((w) => (w.id === id ? { ...w, skip: nextSkip } : w)));
+    if (editingId === id) setSkip(nextSkip);
   };
 
   const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -342,7 +397,8 @@ function VocabularyManager({ words, onChange }: Props) {
           <label className="word-form-checkbox">
             <input
               type="checkbox"
-              checked={inKanjiQuiz}
+              checked={kanjiQuizChecked}
+              disabled={editingId === null && !canAutoJoinKanjiQuiz}
               onChange={(e) => setInKanjiQuiz(e.target.checked)}
             />
             Kanji Quiz
@@ -354,6 +410,10 @@ function VocabularyManager({ words, onChange }: Props) {
               onChange={(e) => setInTypingQuiz(e.target.checked)}
             />
             Typing Quiz
+          </label>
+          <label className="word-form-checkbox">
+            <input type="checkbox" checked={skip} onChange={(e) => setSkip(e.target.checked)} />
+            Skip <span className="word-form-hint">(hide from quizzes, keep membership)</span>
           </label>
         </div>
 
@@ -434,14 +494,26 @@ function VocabularyManager({ words, onChange }: Props) {
 
           {filteredWords.length > 0 && (
             <div className="word-bulk-bar">
-              <label className="word-bulk-select-all">
-                <input
-                  type="checkbox"
-                  checked={allFilteredSelected}
-                  onChange={toggleSelectAll}
-                />
-                Select all ({filteredWords.length})
-              </label>
+              <div className="word-bulk-master-row">
+                <label className="word-bulk-select-all">
+                  <input
+                    type="checkbox"
+                    checked={allFilteredSelected}
+                    onChange={toggleSelectAll}
+                  />
+                  Select all ({filteredWords.length})
+                </label>
+                <label className="word-bulk-select-all word-bulk-skip-all">
+                  <input type="checkbox" checked={allFilteredSkipped} onChange={toggleSkipAll} />
+                  Skip all
+                </label>
+                {totalPages > 1 && (
+                  <label className="word-bulk-select-all word-bulk-skip-all">
+                    <input type="checkbox" checked={allPageSkipped} onChange={toggleSkipPage} />
+                    Skip this page ({pagedWords.length})
+                  </label>
+                )}
+              </div>
 
               {selectedCount > 0 && (
                 <div className="word-bulk-actions">
@@ -508,9 +580,18 @@ function VocabularyManager({ words, onChange }: Props) {
                 {!w.inKanjiQuiz && !w.inTypingQuiz && (
                   <span className="word-quiz-tag word-quiz-tag-disabled">Disabled</span>
                 )}
+                {w.skip && <span className="word-quiz-tag word-quiz-tag-skip">Skipped</span>}
               </span>
             </div>
             <div className="word-item-actions">
+              <label className="word-item-skip">
+                <input
+                  type="checkbox"
+                  checked={w.skip}
+                  onChange={(e) => handleToggleSkip(w.id, e.target.checked)}
+                />
+                Skip
+              </label>
               <button type="button" className="link-btn" onClick={() => handleEdit(w)}>
                 Edit
               </button>

@@ -51,8 +51,14 @@ function App() {
     }
   }, [words]);
 
-  const kanjiQuizWords = useMemo(() => words.filter((w) => w.inKanjiQuiz), [words]);
-  const typingQuizWords = useMemo(() => words.filter((w) => w.inTypingQuiz), [words]);
+  const kanjiQuizWords = useMemo(
+    () => words.filter((w) => w.inKanjiQuiz && !w.skip),
+    [words],
+  );
+  const typingQuizWords = useMemo(
+    () => words.filter((w) => w.inTypingQuiz && !w.skip),
+    [words],
+  );
 
   return (
     <div className="app">

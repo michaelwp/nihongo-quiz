@@ -14,6 +14,13 @@ export interface VocabularyEntry {
   inKanjiQuiz: boolean;
   /** Whether this word appears in the Typing Quiz's word pool. */
   inTypingQuiz: boolean;
+  /**
+   * Temporarily excludes this word from every quiz session without
+   * changing its quiz membership — unlike disabling (unchecking both quiz
+   * boxes), a skipped word keeps its inKanjiQuiz/inTypingQuiz tags and
+   * reappears immediately once un-skipped.
+   */
+  skip: boolean;
 }
 
 const STORAGE_KEY = "japanese-word-quiz:vocabulary";
@@ -81,6 +88,7 @@ function coerceEntries(parsed: unknown[]): VocabularyEntry[] {
           Boolean(record.inTypingQuiz) &&
           Boolean(english) &&
           (hiragana.length > 0 || katakana.length > 0),
+        skip: Boolean(record.skip),
       };
     })
     .filter((w) => w.romaji || w.english);

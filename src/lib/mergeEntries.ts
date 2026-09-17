@@ -1,28 +1,31 @@
 /**
  * Unions two lists of entries by an identity key (case-insensitive), instead
  * of letting one side blindly replace the other. Used when reconciling a
- * browser's local word list with the on-disk server copy on load — if the
- * two ever disagree (e.g. the server file only has stale/sample data while
- * the browser has real, unsynced entries), a naive "server wins" overwrite
- * would silently delete real user data.
+ * browser's local word list with the on-disk server copy on load.
  *
- * Deliberately conservative: every entry already present in `local` is kept
- * as-is, including any pre-existing duplicates within it — this function
- * only ADDS server entries whose identity isn't already in `local`. It never
- * drops or collapses anything that was already accepted onto either list on
- * its own; the only thing it filters is an exact identity match across the
- * two sides, which is the actual "same word, reconcile once" case.
+ * The server file is the app's documented durable source of truth (every
+ * edit writes through to it), so on a genuine conflict — the same identity
+ * present on both sides — the SERVER version wins. `local` (whatever a tab
+ * had cached in localStorage before this hydration ran) only contributes
+ * entries the server doesn't have at all yet, i.e. real new/unsynced data
+ * from a session where the write-through never reached the server (offline,
+ * or the route was briefly unreachable). This function used to prefer
+ * `local` unconditionally, which meant a single stale tab could silently
+ * overwrite already-correct server data and then re-persist the stale
+ * version — permanently losing the real edit. Never drops or collapses
+ * anything already accepted onto either list on its own; the only thing
+ * filtered is an exact identity match across the two sides.
  */
 export function mergeEntriesById<T extends { id: string }>(
   local: T[],
   server: T[],
   identityKey: (entry: T) => string,
 ): T[] {
-  const localKeys = new Set(
-    local.map((entry) => identityKey(entry).trim().toLowerCase()),
+  const serverKeys = new Set(
+    server.map((entry) => identityKey(entry).trim().toLowerCase()),
   );
-  const onlyOnServer = server.filter(
-    (entry) => !localKeys.has(identityKey(entry).trim().toLowerCase()),
+  const onlyOnLocal = local.filter(
+    (entry) => !serverKeys.has(identityKey(entry).trim().toLowerCase()),
   );
-  return [...local, ...onlyOnServer];
+  return [...server, ...onlyOnLocal];
 }

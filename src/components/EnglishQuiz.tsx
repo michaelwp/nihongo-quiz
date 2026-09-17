@@ -8,6 +8,9 @@ interface Props {
 const COUNTDOWN_SECONDS = 25;
 const MAX_ATTEMPTS = 3;
 const AUTO_ADVANCE_SECONDS = 5;
+/** Overall session budget: 5 seconds per word in the quiz, ticking down
+ * continuously across the whole session (not reset per word). */
+const OVERALL_SECONDS_PER_WORD = 5;
 
 function shuffle<T>(arr: T[]): T[] {
   const copy = [...arr];
@@ -22,6 +25,16 @@ function isAnswerCorrect(entry: VocabularyEntry, submitted: string): boolean {
   const normalized = submitted.trim();
   if (!normalized) return false;
   return [...entry.hiragana, ...entry.katakana].some((target) => target.trim() === normalized);
+}
+
+/** Zero-padded hh:mm:ss, e.g. 185 seconds -> "00:03:05". */
+function formatOverallTime(totalSeconds: number): string {
+  const seconds = Math.max(0, Math.floor(totalSeconds));
+  const hh = Math.floor(seconds / 3600);
+  const mm = Math.floor((seconds % 3600) / 60);
+  const ss = seconds % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(hh)}:${pad(mm)}:${pad(ss)}`;
 }
 
 type Phase = "setup" | "countdown" | "revealed" | "done";
@@ -43,9 +56,20 @@ function EnglishQuiz({ words }: Props) {
   const [attemptsLeft, setAttemptsLeft] = useState(MAX_ATTEMPTS);
   const [attemptMessage, setAttemptMessage] = useState<string | null>(null);
   const [autoAdvanceSecondsLeft, setAutoAdvanceSecondsLeft] = useState(AUTO_ADVANCE_SECONDS);
+  const [overallSecondsLeft, setOverallSecondsLeft] = useState(0);
   const intervalRef = useRef<number | null>(null);
+  const overallIntervalRef = useRef<number | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const nextButtonRef = useRef<HTMLButtonElement | null>(null);
+  // Kept in sync every render so the overall timer's interval — which only
+  // (re)starts once per quiz session, not on every word — can read the live
+  // phase/index/queue instead of the stale values from when it was set up.
+  const phaseRef = useRef<Phase>(phase);
+  phaseRef.current = phase;
+  const indexRef = useRef(index);
+  indexRef.current = index;
+  const queueRef = useRef(queue);
+  queueRef.current = queue;
 
   const clearTimer = () => {
     if (intervalRef.current !== null) {
@@ -54,7 +78,17 @@ function EnglishQuiz({ words }: Props) {
     }
   };
 
-  useEffect(() => clearTimer, []);
+  const clearOverallTimer = () => {
+    if (overallIntervalRef.current !== null) {
+      window.clearInterval(overallIntervalRef.current);
+      overallIntervalRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    clearTimer();
+    clearOverallTimer();
+  }, []);
 
   const startQuiz = () => {
     setQueue(shuffle(words));
@@ -165,6 +199,47 @@ function EnglishQuiz({ words }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, index]);
 
+  /** Whichever word is in progress when the overall session clock runs out
+   * gets graded on whatever's currently typed (same as a per-word timeout),
+   * then the whole quiz ends immediately — there's no time left to reveal it. */
+  const endQuizDueToOverallTimeout = () => {
+    clearTimer();
+    if (phaseRef.current === "countdown") {
+      const submitted = inputRef.current?.value ?? "";
+      const word = queueRef.current[indexRef.current];
+      if (isAnswerCorrect(word, submitted)) {
+        setScore((s) => s + 1);
+      } else {
+        setMissedWords((prev) => [...prev, { word, submitted }]);
+      }
+    }
+    // If already "revealed", finalize() already scored it — nothing more to do.
+    setPhase("done");
+  };
+
+  const isQuizActive = phase === "countdown" || phase === "revealed";
+
+  // Overall session budget — ticks continuously from quiz start to quiz end,
+  // independent of per-word phase changes (it does NOT reset between words).
+  // Only (re)initialized when a quiz session actually begins/ends, via the
+  // isQuizActive dependency rather than [phase, index] directly.
+  useEffect(() => {
+    if (!isQuizActive) return;
+    clearOverallTimer();
+    let remaining = OVERALL_SECONDS_PER_WORD * queueRef.current.length;
+    setOverallSecondsLeft(remaining);
+    overallIntervalRef.current = window.setInterval(() => {
+      remaining -= 1;
+      setOverallSecondsLeft(remaining);
+      if (remaining <= 0) {
+        clearOverallTimer();
+        endQuizDueToOverallTimeout();
+      }
+    }, 1000);
+    return clearOverallTimer;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isQuizActive]);
+
   // Focus the Next word/Finish button as soon as the answer is revealed, so
   // pressing Enter immediately advances without needing to click.
   useEffect(() => {
@@ -176,6 +251,18 @@ function EnglishQuiz({ words }: Props) {
     clearTimer();
     setPhase("setup");
   };
+
+  // Kept visible (frozen at whatever it was) once the quiz ends too, rather
+  // than disappearing, so you can see how much of the overall budget was
+  // left — i.e. how long the quiz actually took.
+  const overallTimerBadge = (
+    <div
+      className="quiz-overall-timer"
+      title={phase === "done" ? "Time remaining when you finished" : "Time left for the whole quiz"}
+    >
+      {formatOverallTime(overallSecondsLeft)}
+    </div>
+  );
 
   if (words.length === 0) {
     return (
@@ -205,6 +292,7 @@ function EnglishQuiz({ words }: Props) {
   if (phase === "done") {
     return (
       <div className="quiz-done">
+        {overallTimerBadge}
         <h2>Quiz complete</h2>
         <p>
           You got {score} of {queue.length} correct.
@@ -245,6 +333,7 @@ function EnglishQuiz({ words }: Props) {
     const correct = isAnswerCorrect(current, submittedAnswer);
     return (
       <div className="quiz-active">
+        {overallTimerBadge}
         <div className="quiz-progress-label">
           Word {index + 1} of {queue.length} · Score {score}
         </div>
@@ -297,6 +386,7 @@ function EnglishQuiz({ words }: Props) {
 
   return (
     <div className="quiz-active">
+      {overallTimerBadge}
       <div className="quiz-progress-label">
         Word {index + 1} of {queue.length} · Score {score}
       </div>
