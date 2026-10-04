@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { VocabularyEntry } from "../lib/vocabulary";
 import {
   createVocabularyId,
@@ -71,6 +71,10 @@ function VocabularyManager({ words, onChange }: Props) {
   const [quizFilter, setQuizFilter] = useState<QuizFilter>("all");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkMessage, setBulkMessage] = useState<string | null>(null);
+  // Tracked by id rather than a copy of the word, so the preview reflects
+  // edits and closes itself if the word is deleted.
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const previewDialogRef = useRef<HTMLDialogElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const romajiInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -84,6 +88,15 @@ function VocabularyManager({ words, onChange }: Props) {
   // state that's already there.
   const canAutoJoinKanjiQuiz = Boolean(romaji.trim() && kanji.trim());
   const kanjiQuizChecked = editingId === null ? canAutoJoinKanjiQuiz : inKanjiQuiz;
+
+  const previewWord = previewId ? (words.find((w) => w.id === previewId) ?? null) : null;
+
+  useEffect(() => {
+    const dialog = previewDialogRef.current;
+    if (!dialog) return;
+    if (previewWord && !dialog.open) dialog.showModal();
+    else if (!previewWord && dialog.open) dialog.close();
+  }, [previewWord]);
 
   const normalizedSearch = search.trim().toLowerCase();
   const filteredWords = words.filter((w) => {
@@ -563,7 +576,12 @@ function VocabularyManager({ words, onChange }: Props) {
               onChange={() => toggleSelect(w.id)}
               aria-label={`Select ${w.romaji || w.english}`}
             />
-            <div className="word-item-main">
+            <button
+              type="button"
+              className="word-item-main"
+              onClick={() => setPreviewId(w.id)}
+              aria-label={`Preview ${w.romaji || w.english}`}
+            >
               <span className="word-romaji">
                 {[w.romaji, w.english].filter(Boolean).join(" · ") || "—"}
               </span>
@@ -582,7 +600,7 @@ function VocabularyManager({ words, onChange }: Props) {
                 )}
                 {w.skip && <span className="word-quiz-tag word-quiz-tag-skip">Skipped</span>}
               </span>
-            </div>
+            </button>
             <div className="word-item-actions">
               <label className="word-item-skip">
                 <input
@@ -606,6 +624,71 @@ function VocabularyManager({ words, onChange }: Props) {
           </li>
         ))}
       </ul>
+
+      <dialog
+        ref={previewDialogRef}
+        className="word-preview"
+        onClose={() => setPreviewId(null)}
+        // The dialog itself has no padding, so a click whose target is the
+        // dialog element can only have landed on the backdrop.
+        onClick={(e) => {
+          if (e.target === e.currentTarget) e.currentTarget.close();
+        }}
+      >
+        {previewWord && (
+          <div className="word-preview-body">
+            {previewWord.kanji && <div className="word-preview-kanji">{previewWord.kanji}</div>}
+            <dl className="word-preview-fields">
+              {(
+                [
+                  ["English", [previewWord.english]],
+                  ["Romaji", [previewWord.romaji]],
+                  ["Kanji", [previewWord.kanji]],
+                  ["Hiragana", previewWord.hiragana],
+                  ["Katakana", previewWord.katakana],
+                ] as const
+              ).map(([label, values]) => {
+                const present = values.filter(Boolean);
+                return (
+                  <div key={label} className="word-preview-field">
+                    <dt>{label}</dt>
+                    <dd>
+                      {present.length > 0 ? (
+                        present.map((v) => (
+                          <span key={v} className="word-preview-value">
+                            {v}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="word-preview-empty">—</span>
+                      )}
+                    </dd>
+                  </div>
+                );
+              })}
+            </dl>
+            <span className="word-quiz-tags">
+              {previewWord.inKanjiQuiz && (
+                <span className="word-quiz-tag word-quiz-tag-kanji">Kanji Quiz</span>
+              )}
+              {previewWord.inTypingQuiz && (
+                <span className="word-quiz-tag word-quiz-tag-typing">Typing Quiz</span>
+              )}
+              {!previewWord.inKanjiQuiz && !previewWord.inTypingQuiz && (
+                <span className="word-quiz-tag word-quiz-tag-disabled">Disabled</span>
+              )}
+              {previewWord.skip && (
+                <span className="word-quiz-tag word-quiz-tag-skip">Skipped</span>
+              )}
+            </span>
+            <form method="dialog">
+              <button className="btn btn-primary word-preview-close" autoFocus>
+                Close
+              </button>
+            </form>
+          </div>
+        )}
+      </dialog>
 
       {totalPages > 1 && (
         <div className="word-pagination">

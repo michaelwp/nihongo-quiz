@@ -469,10 +469,100 @@
 }
 
 .word-item-main {
+  /* A button (click to preview) — reset the native button look. */
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  flex: 1;
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 0.1rem;
   min-width: 0;
+  /* Tops up the row's 0.75rem gap so the checkbox-to-word space is two
+     4-space tabs (8ch). */
+  margin-left: calc(8ch - 0.75rem);
+  text-align: left;
+}
+
+.word-item-main:hover .word-romaji {
+  text-decoration: underline;
+}
+
+.word-preview {
+  border: none;
+  padding: 0;
+  border-radius: 16px;
+  width: min(420px, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  background: #fff;
+  color: #111;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.25);
+}
+
+.word-preview::backdrop {
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.word-preview-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  padding: 1.5rem 1.25rem 1.25rem;
+}
+
+.word-preview-kanji {
+  font-size: 4rem;
+  font-weight: 700;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.word-preview-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: 100%;
+  margin: 0;
+}
+
+.word-preview-field {
+  display: grid;
+  grid-template-columns: 5.5rem 1fr;
+  align-items: baseline;
+  gap: 0.75rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 10px;
+  background: #f3f4f6;
+}
+
+.word-preview-field dt {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #666;
+}
+
+.word-preview-field dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.9rem;
+  margin: 0;
+  font-size: 1.15rem;
+  overflow-wrap: anywhere;
+}
+
+.word-preview-empty {
+  color: #999;
+}
+
+.word-preview form {
+  width: 100%;
+  display: flex;
 }
 
 .word-romaji {
@@ -555,10 +645,41 @@
   max-width: 380px;
 }
 
+.quiz-difficulty-select {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  background: #eef0f3;
+  border-radius: 999px;
+}
+
+.quiz-difficulty-btn {
+  border: none;
+  background: transparent;
+  padding: 0.5rem 1.1rem;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #555;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.quiz-difficulty-btn-active {
+  background: #fff;
+  color: #111;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+}
+
 .quiz-done-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.75rem;
   width: 100%;
+}
+
+.quiz-done-actions .btn {
+  min-width: 140px;
 }
 
 .quiz-missed {
@@ -832,6 +953,16 @@
     background: #3a3a3a;
     color: #fff;
   }
+  .quiz-difficulty-select {
+    background: #262626;
+  }
+  .quiz-difficulty-btn {
+    color: #aaa;
+  }
+  .quiz-difficulty-btn-active {
+    background: #3a3a3a;
+    color: #fff;
+  }
   .word-quiz-filter {
     background: #262626;
   }
@@ -897,6 +1028,22 @@
   }
   .word-scripts {
     color: #ddd;
+  }
+  .word-preview {
+    background: #1a1a1a;
+    color: #eee;
+  }
+  .word-preview::backdrop {
+    background: rgba(0, 0, 0, 0.7);
+  }
+  .word-preview-field {
+    background: #262626;
+  }
+  .word-preview-field dt {
+    color: #aaa;
+  }
+  .word-preview-empty {
+    color: #666;
   }
   .word-item-skip {
     color: #fbbf24;

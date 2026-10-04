@@ -5,8 +5,48 @@ interface Props {
   words: VocabularyEntry[];
 }
 
-const COUNTDOWN_SECONDS = 25;
-const MAX_ATTEMPTS = 3;
+type Difficulty = "easy" | "intermediate" | "hard";
+
+const DIFFICULTIES: { value: Difficulty; label: string }[] = [
+  { value: "easy", label: "Easy" },
+  { value: "intermediate", label: "Intermediate" },
+  { value: "hard", label: "Hard" },
+];
+
+const NEXT_DIFFICULTY: Record<Difficulty, Difficulty | null> = {
+  easy: "intermediate",
+  intermediate: "hard",
+  hard: null,
+};
+
+/** 25s on Easy, 20s on Intermediate/Hard. */
+function countdownSecondsFor(difficulty: Difficulty): number {
+  return difficulty === "easy" ? 25 : 20;
+}
+
+/** 3 tries per word on Easy/Intermediate, 1 (no retries) on Hard. */
+function maxAttemptsFor(difficulty: Difficulty): number {
+  return difficulty === "hard" ? 1 : 3;
+}
+
+/** Whether exhausting attempts on a single word restarts the whole quiz
+ * (Intermediate/Hard) instead of just revealing the answer and moving on
+ * (Easy, unchanged from the original behavior). */
+function restartsOnMistake(difficulty: Difficulty): boolean {
+  return difficulty !== "easy";
+}
+
+function difficultyInstructions(difficulty: Difficulty): string {
+  const seconds = countdownSecondsFor(difficulty);
+  if (difficulty === "easy") {
+    return `You'll see an English word and have ${seconds} seconds to type its hiragana or katakana. Press Enter or Submit when you're done — it auto-submits when time runs out.`;
+  }
+  if (difficulty === "intermediate") {
+    return `${seconds} seconds per word. Get a single word wrong 3 times (or run out of time on it) and the whole quiz restarts from the beginning.`;
+  }
+  return `${seconds} seconds per word, one try each — a single mistake (or running out of time) restarts the whole quiz from the beginning.`;
+}
+
 const AUTO_ADVANCE_SECONDS = 5;
 /** Overall session budget: 5 seconds per word in the quiz, ticking down
  * continuously across the whole session (not reset per word). */
@@ -45,22 +85,40 @@ interface MissedWord {
 }
 
 function EnglishQuiz({ words }: Props) {
+  const [difficulty, setDifficulty] = useState<Difficulty>("easy");
   const [queue, setQueue] = useState<VocabularyEntry[]>([]);
   const [index, setIndex] = useState(0);
   const [phase, setPhase] = useState<Phase>("setup");
-  const [secondsLeft, setSecondsLeft] = useState(COUNTDOWN_SECONDS);
+  const [secondsLeft, setSecondsLeft] = useState(countdownSecondsFor("easy"));
   const [answerInput, setAnswerInput] = useState("");
   const [submittedAnswer, setSubmittedAnswer] = useState("");
   const [score, setScore] = useState(0);
   const [missedWords, setMissedWords] = useState<MissedWord[]>([]);
-  const [attemptsLeft, setAttemptsLeft] = useState(MAX_ATTEMPTS);
+  const [unansweredWords, setUnansweredWords] = useState<VocabularyEntry[]>([]);
+  const [attemptsLeft, setAttemptsLeft] = useState(maxAttemptsFor("easy"));
   const [attemptMessage, setAttemptMessage] = useState<string | null>(null);
+  // True when the current "revealed" screen is showing because a mistake
+  // tripped the Intermediate/Hard restart rule, rather than a normal
+  // right-or-wrong-but-continuing round.
+  const [pendingRestart, setPendingRestart] = useState(false);
   const [autoAdvanceSecondsLeft, setAutoAdvanceSecondsLeft] = useState(AUTO_ADVANCE_SECONDS);
   const [overallSecondsLeft, setOverallSecondsLeft] = useState(0);
+  // Bumped by every startQuiz() call, including mid-quiz Intermediate/Hard
+  // restarts (where phase only cycles "revealed" -> "countdown" and never
+  // leaves the "active" state) — the overall timer effect keys off this so
+  // it reliably restarts even when isQuizActive itself never changes.
+  const [quizRunId, setQuizRunId] = useState(0);
+  // Pausing freezes both the per-word countdown and the overall session
+  // timer without changing phase, so isQuizActive stays true throughout.
+  const [paused, setPaused] = useState(false);
+  // Overall seconds left at the moment of pausing, so resuming continues
+  // the session clock from there instead of resetting it to the full budget.
+  const overallResumeRef = useRef<number | null>(null);
   const intervalRef = useRef<number | null>(null);
   const overallIntervalRef = useRef<number | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const nextButtonRef = useRef<HTMLButtonElement | null>(null);
+  const doneActionsRef = useRef<HTMLDivElement | null>(null);
   // Kept in sync every render so the overall timer's interval — which only
   // (re)starts once per quiz session, not on every word — can read the live
   // phase/index/queue instead of the stale values from when it was set up.
@@ -90,37 +148,65 @@ function EnglishQuiz({ words }: Props) {
     clearOverallTimer();
   }, []);
 
-  const startQuiz = () => {
+  /** Starts (or restarts) a quiz session. Takes the difficulty explicitly
+   * rather than reading the `difficulty` state, so "proceed to next level"
+   * can start the new level immediately without hitting a stale-closure
+   * mismatch between the state update and this same call.
+   *
+   * `keepMissed` preserves the accumulated missed-words list instead of
+   * clearing it — used for the automatic Intermediate/Hard mistake-restart,
+   * so the eventual "done" screen still shows every word missed along the
+   * way even though the run that finally succeeds had zero mistakes in it.
+   * A deliberate fresh start (setup screen, "Restart this level", "Proceed
+   * to next level") clears it as before. */
+  const startQuiz = (
+    targetDifficulty: Difficulty = difficulty,
+    options?: { keepMissed?: boolean },
+  ) => {
+    setDifficulty(targetDifficulty);
     setQueue(shuffle(words));
     setIndex(0);
     setScore(0);
-    setMissedWords([]);
-    setSecondsLeft(COUNTDOWN_SECONDS);
+    if (!options?.keepMissed) setMissedWords([]);
+    setUnansweredWords([]);
+    setSecondsLeft(countdownSecondsFor(targetDifficulty));
     setAnswerInput("");
-    setAttemptsLeft(MAX_ATTEMPTS);
+    setAttemptsLeft(maxAttemptsFor(targetDifficulty));
     setAttemptMessage(null);
+    setPendingRestart(false);
+    setPaused(false);
+    overallResumeRef.current = null;
+    setQuizRunId((id) => id + 1);
     setPhase("countdown");
   };
 
   useEffect(() => {
     if (phase !== "countdown") return;
     inputRef.current?.focus();
-  }, [phase, index]);
+  }, [phase, index, queue]);
 
-  /** Ends the round — either the answer was right, attempts ran out, or time ran out. */
+  /** Ends the round. On a correct answer, or a wrong one on Easy, this just
+   * reveals and lets the quiz continue as usual. On Intermediate/Hard, a
+   * wrong answer (whether from running out of attempts or running out of
+   * time) instead flags the round to restart the whole quiz once revealed.
+   * Any wrong answer — restart-triggering or not — is recorded to
+   * missedWords, so the eventual "done" screen can list every word missed
+   * across the whole session, including ones that caused a restart. */
   const finalize = (submitted: string) => {
     clearTimer();
     setSubmittedAnswer(submitted);
     if (isAnswerCorrect(queue[index], submitted)) {
       setScore((s) => s + 1);
+      setPendingRestart(false);
     } else {
       setMissedWords((prev) => [...prev, { word: queue[index], submitted }]);
+      setPendingRestart(restartsOnMistake(difficulty));
     }
     setPhase("revealed");
   };
 
   useEffect(() => {
-    if (phase !== "countdown") return;
+    if (phase !== "countdown" || paused) return;
     clearTimer();
     // Track the remaining count in a plain local variable rather than a
     // setState functional updater. React StrictMode intentionally
@@ -128,7 +214,7 @@ function EnglishQuiz({ words }: Props) {
     // pure `s => s - 1`, but our tick needs to call finalize() as a side
     // effect exactly once per real second, which a double-invoked updater
     // would call twice.
-    let remaining = COUNTDOWN_SECONDS;
+    let remaining = countdownSecondsFor(difficulty);
     intervalRef.current = window.setInterval(() => {
       remaining -= 1;
       setSecondsLeft(remaining);
@@ -141,11 +227,13 @@ function EnglishQuiz({ words }: Props) {
     }, 1000);
     return clearTimer;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, index]);
+  }, [phase, index, queue, paused]);
 
   /** A submit during the countdown: right away on a correct guess, otherwise
-   * spends one of the 3 attempts and lets the user try again until they're
-   * either right or out of attempts — the timer keeps running throughout. */
+   * spends one of the allowed attempts and lets the user try again until
+   * they're either right or out of attempts — the timer keeps running
+   * throughout. Exhausting attempts always ends the round via finalize(),
+   * which decides whether that means "reveal and continue" or "restart". */
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (isAnswerCorrect(queue[index], answerInput)) {
@@ -165,6 +253,29 @@ function EnglishQuiz({ words }: Props) {
     inputRef.current?.focus();
   };
 
+  // Move the current word to the end of the queue and give whatever word
+  // slides into its place a fresh round. The new queue restarts the countdown.
+  const skipWord = () => {
+    setQueue((q) => [...q.slice(0, index), ...q.slice(index + 1), q[index]]);
+    setSecondsLeft(countdownSecondsFor(difficulty));
+    setAnswerInput("");
+    setAttemptsLeft(maxAttemptsFor(difficulty));
+    setAttemptMessage(null);
+  };
+
+  const pauseQuiz = () => {
+    clearTimer();
+    overallResumeRef.current = overallSecondsLeft;
+    setPaused(true);
+  };
+
+  // Resuming never returns to the word that was on screen when paused — it
+  // goes to the back of the queue and the next word starts a fresh round.
+  const resumeQuiz = () => {
+    skipWord();
+    setPaused(false);
+  };
+
   const nextWord = () => {
     clearTimer();
     if (index + 1 >= queue.length) {
@@ -172,16 +283,18 @@ function EnglishQuiz({ words }: Props) {
       return;
     }
     setIndex((i) => i + 1);
-    setSecondsLeft(COUNTDOWN_SECONDS);
+    setSecondsLeft(countdownSecondsFor(difficulty));
     setAnswerInput("");
-    setAttemptsLeft(MAX_ATTEMPTS);
+    setAttemptsLeft(maxAttemptsFor(difficulty));
     setAttemptMessage(null);
     setPhase("countdown");
   };
 
   // On the reveal screen, auto-advance after AUTO_ADVANCE_SECONDS if the user
-  // doesn't click "Next word" themselves first. Same local-variable approach
-  // as the countdown timer above, for the same StrictMode-safety reason.
+  // doesn't act themselves first — to the next word normally, or restarting
+  // the whole quiz if this round tripped the Intermediate/Hard mistake rule.
+  // Same local-variable approach as the countdown timer above, for the same
+  // StrictMode-safety reason.
   useEffect(() => {
     if (phase !== "revealed") return;
     clearTimer();
@@ -192,7 +305,11 @@ function EnglishQuiz({ words }: Props) {
       setAutoAdvanceSecondsLeft(remaining);
       if (remaining <= 0) {
         clearTimer();
-        nextWord();
+        if (pendingRestart) {
+          startQuiz(difficulty, { keepMissed: true });
+        } else {
+          nextWord();
+        }
       }
     }, 1000);
     return clearTimer;
@@ -201,7 +318,9 @@ function EnglishQuiz({ words }: Props) {
 
   /** Whichever word is in progress when the overall session clock runs out
    * gets graded on whatever's currently typed (same as a per-word timeout),
-   * then the whole quiz ends immediately — there's no time left to reveal it. */
+   * then the whole quiz ends immediately — there's no time left to reveal it.
+   * This takes priority over any pending Intermediate/Hard restart, since
+   * the overall budget running out ends the session outright either way. */
   const endQuizDueToOverallTimeout = () => {
     clearTimer();
     if (phaseRef.current === "countdown") {
@@ -213,7 +332,9 @@ function EnglishQuiz({ words }: Props) {
         setMissedWords((prev) => [...prev, { word, submitted }]);
       }
     }
-    // If already "revealed", finalize() already scored it — nothing more to do.
+    // If already "revealed", finalize() already scored/recorded the current
+    // word — either way, everything after it was never reached.
+    setUnansweredWords(queueRef.current.slice(indexRef.current + 1));
     setPhase("done");
   };
 
@@ -221,12 +342,16 @@ function EnglishQuiz({ words }: Props) {
 
   // Overall session budget — ticks continuously from quiz start to quiz end,
   // independent of per-word phase changes (it does NOT reset between words).
-  // Only (re)initialized when a quiz session actually begins/ends, via the
-  // isQuizActive dependency rather than [phase, index] directly.
+  // Keyed on quizRunId (bumped by every startQuiz() call) rather than just
+  // isQuizActive, so a mid-quiz Intermediate/Hard restart — which cycles
+  // "revealed" -> "countdown" without isQuizActive ever going false — still
+  // restarts this timer instead of letting it keep counting down.
   useEffect(() => {
-    if (!isQuizActive) return;
+    if (!isQuizActive || paused) return;
     clearOverallTimer();
-    let remaining = OVERALL_SECONDS_PER_WORD * queueRef.current.length;
+    let remaining =
+      overallResumeRef.current ?? OVERALL_SECONDS_PER_WORD * queueRef.current.length;
+    overallResumeRef.current = null;
     setOverallSecondsLeft(remaining);
     overallIntervalRef.current = window.setInterval(() => {
       remaining -= 1;
@@ -238,18 +363,49 @@ function EnglishQuiz({ words }: Props) {
     }, 1000);
     return clearOverallTimer;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isQuizActive]);
+  }, [isQuizActive, quizRunId, paused]);
 
-  // Focus the Next word/Finish button as soon as the answer is revealed, so
-  // pressing Enter immediately advances without needing to click.
+  // Focus the Next word/Finish/Restart button as soon as the answer is
+  // revealed, so pressing Enter immediately acts without needing to click.
   useEffect(() => {
     if (phase !== "revealed") return;
     nextButtonRef.current?.focus();
   }, [phase, index]);
 
+  // Focus the first end-of-quiz action so the arrow keys can move between
+  // them straight away.
+  useEffect(() => {
+    if (phase !== "done") return;
+    doneActionsRef.current?.querySelector("button")?.focus();
+  }, [phase]);
+
+  // Left/Up and Right/Down move focus between the end-of-quiz buttons,
+  // wrapping around at either end.
+  const handleDoneActionsKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const step =
+      e.key === "ArrowRight" || e.key === "ArrowDown"
+        ? 1
+        : e.key === "ArrowLeft" || e.key === "ArrowUp"
+          ? -1
+          : 0;
+    if (!step) return;
+    const buttons = Array.from(e.currentTarget.querySelectorAll("button"));
+    const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    const next = (current + step + buttons.length) % buttons.length;
+    buttons[next]?.focus();
+    e.preventDefault();
+  };
+
   const backToSetup = () => {
     clearTimer();
+    setPaused(false);
+    overallResumeRef.current = null;
     setPhase("setup");
+  };
+
+  const nextDifficulty = NEXT_DIFFICULTY[difficulty];
+  const proceedToNextLevel = () => {
+    if (nextDifficulty) startQuiz(nextDifficulty);
   };
 
   // Kept visible (frozen at whatever it was) once the quiz ends too, rather
@@ -278,11 +434,24 @@ function EnglishQuiz({ words }: Props) {
         <p>
           {words.length} word{words.length === 1 ? "" : "s"} loaded.
         </p>
-        <p className="quiz-instructions">
-          You'll see an English word and have {COUNTDOWN_SECONDS} seconds to type its hiragana or
-          katakana. Press Enter or Submit when you're done — it auto-submits when time runs out.
-        </p>
-        <button className="btn btn-primary" onClick={startQuiz}>
+
+        <div className="quiz-difficulty-select" role="tablist" aria-label="Difficulty">
+          {DIFFICULTIES.map(({ value, label }) => (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={difficulty === value}
+              className={`quiz-difficulty-btn${difficulty === value ? " quiz-difficulty-btn-active" : ""}`}
+              onClick={() => setDifficulty(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <p className="quiz-instructions">{difficultyInstructions(difficulty)}</p>
+        <button className="btn btn-primary" onClick={() => startQuiz()}>
           Start quiz
         </button>
       </div>
@@ -302,8 +471,8 @@ function EnglishQuiz({ words }: Props) {
           <div className="quiz-missed">
             <h3>Words to review</h3>
             <ul className="quiz-missed-list">
-              {missedWords.map(({ word, submitted }) => (
-                <li key={word.id} className="quiz-missed-item">
+              {missedWords.map(({ word, submitted }, i) => (
+                <li key={`${word.id}-${i}`} className="quiz-missed-item">
                   <span className="quiz-missed-english">{word.english}</span>
                   <span className="quiz-missed-detail">
                     {submitted.trim() ? `You wrote "${submitted.trim()}"` : "No answer"} — correct:{" "}
@@ -315,9 +484,34 @@ function EnglishQuiz({ words }: Props) {
           </div>
         )}
 
-        <div className="quiz-done-actions">
-          <button className="btn btn-primary" onClick={startQuiz}>
-            Restart with new shuffle
+        {unansweredWords.length > 0 && (
+          <div className="quiz-missed">
+            <h3>Not reached (ran out of overall time)</h3>
+            <ul className="quiz-missed-list">
+              {unansweredWords.map((word, i) => (
+                <li key={`${word.id}-${i}`} className="quiz-missed-item">
+                  <span className="quiz-missed-english">{word.english}</span>
+                  <span className="quiz-missed-detail">
+                    {[...word.hiragana, ...word.katakana].join(" / ")}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <div
+          className="quiz-done-actions"
+          ref={doneActionsRef}
+          onKeyDown={handleDoneActionsKeyDown}
+        >
+          {nextDifficulty && (
+            <button className="btn btn-primary" onClick={proceedToNextLevel}>
+              Proceed to next level
+            </button>
+          )}
+          <button className="btn btn-secondary" onClick={() => startQuiz()}>
+            Restart this level
           </button>
           <button className="btn btn-secondary" onClick={backToSetup}>
             Back to setup
@@ -342,7 +536,7 @@ function EnglishQuiz({ words }: Props) {
           <div className="quiz-romaji">{current.english}</div>
 
           <div className={`quiz-feedback ${correct ? "quiz-feedback-correct" : "quiz-feedback-incorrect"}`}>
-            {correct ? "Correct!" : "Not quite"}
+            {correct ? "Correct!" : pendingRestart ? "Not quite — restarting the quiz" : "Not quite"}
           </div>
 
           <div className="quiz-answer">
@@ -372,12 +566,48 @@ function EnglishQuiz({ words }: Props) {
         </div>
 
         <p className="quiz-hint">
-          Auto-advancing in {autoAdvanceSecondsLeft}s…
+          {pendingRestart ? "Restarting" : "Auto-advancing"} in {autoAdvanceSecondsLeft}s…
         </p>
 
         <div className="controls">
-          <button ref={nextButtonRef} className="btn btn-primary" onClick={nextWord}>
-            {index + 1 >= queue.length ? "Finish" : "Next word"}
+          <button
+            ref={nextButtonRef}
+            className="btn btn-primary"
+            onClick={
+              pendingRestart ? () => startQuiz(difficulty, { keepMissed: true }) : nextWord
+            }
+          >
+            {pendingRestart ? "Restart quiz" : index + 1 >= queue.length ? "Finish" : "Next word"}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (paused) {
+    return (
+      <div className="quiz-active">
+        {overallTimerBadge}
+        <div className="quiz-progress-label">
+          Word {index + 1} of {queue.length} · Score {score}
+        </div>
+
+        <div className="quiz-card">
+          <div className="quiz-romaji">Paused</div>
+          <p className="quiz-hint">Resuming will skip this word and move it to the end.</p>
+        </div>
+
+        <div className="controls">
+          <button type="button" className="btn btn-primary" onClick={resumeQuiz} autoFocus>
+            Resume
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={backToSetup}
+            title="End this quiz and go back to setup"
+          >
+            Stop quiz
           </button>
         </div>
       </div>
@@ -415,6 +645,45 @@ function EnglishQuiz({ words }: Props) {
             Submit
           </button>
         </form>
+      </div>
+
+      <div className="controls">
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={skipWord}
+          disabled={index + 1 >= queue.length}
+          title="Move this word to the end of the quiz"
+        >
+          Skip for later
+        </button>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={() => startQuiz()}
+          title="Start this level over with a freshly shuffled word list"
+        >
+          Restart quiz
+        </button>
+      </div>
+
+      <div className="controls">
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={pauseQuiz}
+          title="Freeze the timers — this word is skipped when you resume"
+        >
+          Pause
+        </button>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={backToSetup}
+          title="End this quiz and go back to setup"
+        >
+          Stop quiz
+        </button>
       </div>
     </div>
   );

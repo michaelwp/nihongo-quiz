@@ -5,7 +5,9 @@ interface Props {
   words: VocabularyEntry[];
 }
 
-const COUNTDOWN_SECONDS = 25;
+const COUNTDOWN_SECONDS = 20;
+// How long the revealed answer stays up before moving on by itself.
+const AUTO_ADVANCE_SECONDS = 5;
 
 function shuffle<T>(arr: T[]): T[] {
   const copy = [...arr];
@@ -36,6 +38,7 @@ function Quiz({ words }: Props) {
   const [index, setIndex] = useState(0);
   const [phase, setPhase] = useState<Phase>("setup");
   const [secondsLeft, setSecondsLeft] = useState(COUNTDOWN_SECONDS);
+  const [advanceSecondsLeft, setAdvanceSecondsLeft] = useState(AUTO_ADVANCE_SECONDS);
   const intervalRef = useRef<number | null>(null);
   const nextButtonRef = useRef<HTMLButtonElement | null>(null);
 
@@ -70,7 +73,14 @@ function Quiz({ words }: Props) {
     }, 1000);
     return clearTimer;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, index]);
+  }, [phase, index, queue]);
+
+  // Move the current word to the end of the queue and restart the countdown
+  // on whatever word slides into its place. The new queue restarts the timer.
+  const skipWord = () => {
+    setQueue((q) => [...q.slice(0, index), ...q.slice(index + 1), q[index]]);
+    setSecondsLeft(COUNTDOWN_SECONDS);
+  };
 
   const revealNow = () => {
     clearTimer();
@@ -95,6 +105,25 @@ function Quiz({ words }: Props) {
     setPhase("countdown");
   };
 
+  // Once the answer is revealed, move on by itself after
+  // AUTO_ADVANCE_SECONDS. Clicking Next word/Finish first still works: the
+  // phase change cancels this timer.
+  useEffect(() => {
+    if (phase !== "revealed") return;
+    setAdvanceSecondsLeft(AUTO_ADVANCE_SECONDS);
+    let remaining = AUTO_ADVANCE_SECONDS;
+    const id = window.setInterval(() => {
+      remaining -= 1;
+      setAdvanceSecondsLeft(remaining);
+      if (remaining <= 0) {
+        window.clearInterval(id);
+        nextWord();
+      }
+    }, 1000);
+    return () => window.clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, index]);
+
   const backToSetup = () => {
     clearTimer();
     setPhase("setup");
@@ -116,7 +145,8 @@ function Quiz({ words }: Props) {
         </p>
         <p className="quiz-instructions">
           Each round shows a romaji word for {COUNTDOWN_SECONDS} seconds — write its kanji on
-          paper before time runs out. The answer reveals automatically so you can check yourself.
+          paper before time runs out. The answer reveals automatically so you can check yourself, then the next word
+          starts after {AUTO_ADVANCE_SECONDS} seconds.
         </p>
         <button className="btn btn-primary" onClick={startQuiz}>
           Start quiz
@@ -176,7 +206,7 @@ function Quiz({ words }: Props) {
             className="btn btn-primary quiz-reveal-next"
             onClick={nextWord}
           >
-            {index + 1 >= queue.length ? "Finish" : "Next word"}
+            {index + 1 >= queue.length ? "Finish" : "Next word"} ({advanceSecondsLeft})
           </button>
         </div>
       </div>
@@ -199,6 +229,14 @@ function Quiz({ words }: Props) {
       </div>
 
       <div className="controls">
+        <button
+          className="btn btn-secondary"
+          onClick={skipWord}
+          disabled={index + 1 >= queue.length}
+          title="Move this word to the end of the quiz"
+        >
+          Skip for later
+        </button>
         <button className="btn btn-secondary" onClick={revealNow}>
           Reveal now
         </button>
