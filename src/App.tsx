@@ -3,6 +3,7 @@ import HandwritingPractice from "./components/HandwritingPractice";
 import VocabularyManager from "./components/VocabularyManager";
 import Quiz from "./components/Quiz";
 import EnglishQuiz from "./components/EnglishQuiz";
+import Settings from "./components/Settings";
 import type { VocabularyEntry } from "./lib/vocabulary";
 import {
   fetchVocabularyFromServer,
@@ -11,9 +12,11 @@ import {
   saveVocabulary,
 } from "./lib/vocabulary";
 import { mergeEntriesById } from "./lib/mergeEntries";
+import type { TypingQuizSettings } from "./lib/typingQuizSettings";
+import { loadTypingQuizSettings, saveTypingQuizSettings } from "./lib/typingQuizSettings";
 import "./App.css";
 
-type View = "words" | "kanji" | "english" | "handwriting";
+type View = "words" | "kanji" | "english" | "handwriting" | "settings";
 
 function App() {
   const [view, setView] = useState<View>("words");
@@ -21,6 +24,14 @@ function App() {
   // file (below) is the durable source of truth once it's been fetched.
   const [words, setWords] = useState<VocabularyEntry[]>(() => loadVocabulary());
   const hydratedFromServerRef = useRef(false);
+  const [typingQuizSettings, setTypingQuizSettings] = useState<TypingQuizSettings>(() =>
+    loadTypingQuizSettings(),
+  );
+
+  const updateTypingQuizSettings = (next: TypingQuizSettings) => {
+    setTypingQuizSettings(next);
+    saveTypingQuizSettings(next);
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -87,12 +98,23 @@ function App() {
         >
           Handwriting Practice
         </button>
+        <button
+          className={`top-nav-btn${view === "settings" ? " top-nav-btn-active" : ""}`}
+          onClick={() => setView("settings")}
+        >
+          Settings
+        </button>
       </nav>
 
       {view === "words" && <VocabularyManager words={words} onChange={setWords} />}
       {view === "kanji" && <Quiz words={kanjiQuizWords} />}
-      {view === "english" && <EnglishQuiz words={typingQuizWords} />}
+      {view === "english" && (
+        <EnglishQuiz words={typingQuizWords} settings={typingQuizSettings} />
+      )}
       {view === "handwriting" && <HandwritingPractice />}
+      {view === "settings" && (
+        <Settings settings={typingQuizSettings} onChange={updateTypingQuizSettings} />
+      )}
     </div>
   );
 }

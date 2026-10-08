@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import type { VocabularyEntry } from "../lib/vocabulary";
+import type { Difficulty, TypingQuizSettings } from "../lib/typingQuizSettings";
 
 interface Props {
   words: VocabularyEntry[];
+  settings: TypingQuizSettings;
 }
-
-type Difficulty = "easy" | "intermediate" | "hard";
 
 const DIFFICULTIES: { value: Difficulty; label: string }[] = [
   { value: "easy", label: "Easy" },
@@ -19,11 +19,6 @@ const NEXT_DIFFICULTY: Record<Difficulty, Difficulty | null> = {
   hard: null,
 };
 
-/** 25s on Easy, 20s on Intermediate/Hard. */
-function countdownSecondsFor(difficulty: Difficulty): number {
-  return difficulty === "easy" ? 25 : 20;
-}
-
 /** 3 tries per word on Easy/Intermediate, 1 (no retries) on Hard. */
 function maxAttemptsFor(difficulty: Difficulty): number {
   return difficulty === "hard" ? 1 : 3;
@@ -36,8 +31,7 @@ function restartsOnMistake(difficulty: Difficulty): boolean {
   return difficulty !== "easy";
 }
 
-function difficultyInstructions(difficulty: Difficulty): string {
-  const seconds = countdownSecondsFor(difficulty);
+function difficultyInstructions(difficulty: Difficulty, seconds: number): string {
   if (difficulty === "easy") {
     return `You'll see an English word and have ${seconds} seconds to type its hiragana or katakana. Press Enter or Submit when you're done — it auto-submits when time runs out.`;
   }
@@ -46,11 +40,6 @@ function difficultyInstructions(difficulty: Difficulty): string {
   }
   return `${seconds} seconds per word, one try each — a single mistake (or running out of time) restarts the whole quiz from the beginning.`;
 }
-
-const AUTO_ADVANCE_SECONDS = 5;
-/** Overall session budget: 5 seconds per word in the quiz, ticking down
- * continuously across the whole session (not reset per word). */
-const OVERALL_SECONDS_PER_WORD = 5;
 
 function shuffle<T>(arr: T[]): T[] {
   const copy = [...arr];
@@ -84,7 +73,10 @@ interface MissedWord {
   submitted: string;
 }
 
-function EnglishQuiz({ words }: Props) {
+function EnglishQuiz({ words, settings }: Props) {
+  // Per-word, auto-advance and overall timers all come from the Settings tab.
+  const countdownSecondsFor = (d: Difficulty) => settings.wordSeconds[d];
+  const autoAdvanceSeconds = settings.autoAdvanceSeconds;
   const [difficulty, setDifficulty] = useState<Difficulty>("easy");
   const [queue, setQueue] = useState<VocabularyEntry[]>([]);
   const [index, setIndex] = useState(0);
@@ -101,7 +93,7 @@ function EnglishQuiz({ words }: Props) {
   // tripped the Intermediate/Hard restart rule, rather than a normal
   // right-or-wrong-but-continuing round.
   const [pendingRestart, setPendingRestart] = useState(false);
-  const [autoAdvanceSecondsLeft, setAutoAdvanceSecondsLeft] = useState(AUTO_ADVANCE_SECONDS);
+  const [autoAdvanceSecondsLeft, setAutoAdvanceSecondsLeft] = useState(autoAdvanceSeconds);
   const [overallSecondsLeft, setOverallSecondsLeft] = useState(0);
   // Bumped by every startQuiz() call, including mid-quiz Intermediate/Hard
   // restarts (where phase only cycles "revealed" -> "countdown" and never
@@ -290,7 +282,7 @@ function EnglishQuiz({ words }: Props) {
     setPhase("countdown");
   };
 
-  // On the reveal screen, auto-advance after AUTO_ADVANCE_SECONDS if the user
+  // On the reveal screen, auto-advance after autoAdvanceSeconds if the user
   // doesn't act themselves first — to the next word normally, or restarting
   // the whole quiz if this round tripped the Intermediate/Hard mistake rule.
   // Same local-variable approach as the countdown timer above, for the same
@@ -298,7 +290,7 @@ function EnglishQuiz({ words }: Props) {
   useEffect(() => {
     if (phase !== "revealed") return;
     clearTimer();
-    let remaining = AUTO_ADVANCE_SECONDS;
+    let remaining = autoAdvanceSeconds;
     setAutoAdvanceSecondsLeft(remaining);
     intervalRef.current = window.setInterval(() => {
       remaining -= 1;
@@ -350,7 +342,7 @@ function EnglishQuiz({ words }: Props) {
     if (!isQuizActive || paused) return;
     clearOverallTimer();
     let remaining =
-      overallResumeRef.current ?? OVERALL_SECONDS_PER_WORD * queueRef.current.length;
+      overallResumeRef.current ?? settings.overallSecondsPerWord * queueRef.current.length;
     overallResumeRef.current = null;
     setOverallSecondsLeft(remaining);
     overallIntervalRef.current = window.setInterval(() => {
@@ -450,7 +442,7 @@ function EnglishQuiz({ words }: Props) {
           ))}
         </div>
 
-        <p className="quiz-instructions">{difficultyInstructions(difficulty)}</p>
+        <p className="quiz-instructions">{difficultyInstructions(difficulty, countdownSecondsFor(difficulty))}</p>
         <button className="btn btn-primary" onClick={() => startQuiz()}>
           Start quiz
         </button>
