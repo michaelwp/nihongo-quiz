@@ -5,14 +5,27 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
 * {
   box-sizing: border-box;
 }
 
 body {
   margin: 0;
+  background: Canvas;
+  color: CanvasText;
 }
 
 #root {
   min-height: 100dvh;
+  /* The app fills the screen and the footer sits under it, at the bottom. */
+  display: flex;
+  flex-direction: column;
 }

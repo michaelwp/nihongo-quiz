@@ -1,17 +1,16 @@
 import react from '@vitejs/plugin-react'
-import { defineConfig, loadEnv } from 'vite'
-import { openaiProxyPlugin } from './vite-plugins/openaiProxy.ts'
-import { vocabularyStorePlugin } from './vite-plugins/vocabularyStore.ts'
+import { defineConfig } from 'vite'
 
 // https://vite.dev/config/
-export default defineConfig(({ mode }) => {
-  // Third argument '' loads every var (not just VITE_-prefixed ones) into
-  // this Node-side config, without exposing them to client code via
-  // import.meta.env. API_KEY only ever lives here and in the dev-server
-  // middleware — never in the browser bundle.
-  const env = loadEnv(mode, process.cwd(), '')
-
-  return {
-    plugins: [react(), openaiProxyPlugin(env.API_KEY), vocabularyStorePlugin()],
-  }
+export default defineConfig({
+  plugins: [react()],
+  server: {
+    // The API server (server/index.ts, `npm run dev:api`). Proxying keeps
+    // the app and its auth cookies on one origin.
+    proxy: {
+      // xfwd adds X-Forwarded-For, so the API rate-limits per browser
+      // rather than treating every request as coming from Vite.
+      '/api': { target: `http://localhost:${process.env.API_PORT ?? 3001}`, xfwd: true },
+    },
+  },
 })

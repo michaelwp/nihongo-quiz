@@ -29,7 +29,7 @@ export function clampSeconds(value: unknown, fallback: number): number {
   return Math.min(MAX_SECONDS, Math.max(MIN_SECONDS, Math.round(n)));
 }
 
-function coerceSettings(raw: unknown): TypingQuizSettings {
+export function coerceSettings(raw: unknown): TypingQuizSettings {
   const record = (raw ?? {}) as Record<string, unknown>;
   const wordSeconds = (record.wordSeconds ?? {}) as Record<string, unknown>;
   const d = DEFAULT_TYPING_QUIZ_SETTINGS;
@@ -44,6 +44,8 @@ function coerceSettings(raw: unknown): TypingQuizSettings {
   };
 }
 
+// The two loaders below read what this browser saved before accounts
+// existed; they only seed an account's settings on its first sign-in.
 export function loadTypingQuizSettings(): TypingQuizSettings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -53,10 +55,20 @@ export function loadTypingQuizSettings(): TypingQuizSettings {
   }
 }
 
-export function saveTypingQuizSettings(settings: TypingQuizSettings): void {
+
+/** "typing": type the reading. "flashcard": reveal it and mark yourself. */
+export type QuizMode = "typing" | "flashcard";
+
+const MODE_STORAGE_KEY = "japanese-word-quiz:quiz-mode";
+
+export function coerceQuizMode(raw: unknown): QuizMode {
+  return raw === "flashcard" ? "flashcard" : "typing";
+}
+
+export function loadQuizMode(): QuizMode {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+    return localStorage.getItem(MODE_STORAGE_KEY) === "flashcard" ? "flashcard" : "typing";
   } catch {
-    // Storage full or blocked — settings just won't survive a reload.
+    return "typing";
   }
 }

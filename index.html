@@ -4,7 +4,14 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>handwritingtest</title>
+    <title>Japanese Study App</title>
+    <script>
+      // Apply the saved Light/Dark choice before first paint (see src/lib/theme.ts).
+      try {
+        var theme = localStorage.getItem("japanese-word-quiz:theme");
+        if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

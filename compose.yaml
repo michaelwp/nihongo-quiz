@@ -1,0 +1,49 @@
+# docker compose up --build   (or: make docker-up)
+#
+# Secrets (BETTER_AUTH_SECRET, INITIAL_ADMIN_*) come from .env; the values
+# below override the development ones in there for the containers.
+name: japanese-study-app
+
+services:
+  mongo:
+    image: mongo:8.0
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.runCommand({ ping: 1 })"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Catches every outgoing email (confirmation links) — open http://localhost:8025.
+  # Set DOCKER_SMTP_URL to send real email instead.
+  mailpit:
+    image: axllent/mailpit:v1.32.0
+    restart: unless-stopped
+    ports:
+      - "${MAIL_PORT:-8025}:8025"
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      MONGODB_URI: mongodb://mongo:27017/japanese-study-app
+      APP_URL: http://localhost:${APP_PORT:-8080}
+      PORT: "3001"
+      SMTP_URL: ${DOCKER_SMTP_URL:-smtp://mailpit:1025}
+    ports:
+      - "${APP_PORT:-8080}:3001"
+    volumes:
+      # Only read on the very first start, to import an existing word list.
+      - ./data:/app/data:ro
+      # Audit trail log files (kept 90 days).
+      - audit-logs:/app/logs
+
+volumes:
+  mongo-data:
+  audit-logs:

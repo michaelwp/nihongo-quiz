@@ -1,16 +1,41 @@
 import { useEffect, useRef, useState } from "react";
 import type { VocabularyEntry } from "../lib/vocabulary";
-import type { Difficulty, TypingQuizSettings } from "../lib/typingQuizSettings";
+import { wordLabel } from "../lib/vocabulary";
+import { toKanaFinal } from "../lib/kana";
+import KanaInput from "./KanaInput";
+import type { Difficulty, QuizMode, TypingQuizSettings } from "../lib/typingQuizSettings";
 
 interface Props {
+  /** Only the words this person is quizzed on (see quizWordsFor). */
   words: VocabularyEntry[];
+  /** Whether the Word List has any words at all, quiz-eligible or not. */
+  hasAnyWords: boolean;
   settings: TypingQuizSettings;
+  /** Saved per account, like the timers. */
+  mode: QuizMode;
+  onModeChange: (mode: QuizMode) => void;
+  /** Called once each time a quiz reaches its end screen (for the audit trail). */
+  onFinished?: (summary: QuizSummary) => void;
+}
+
+export interface QuizSummary {
+  mode: QuizMode;
+  difficulty: Difficulty;
+  score: number;
+  total: number;
+  missed: number;
+  ranOutOfTime: boolean;
 }
 
 const DIFFICULTIES: { value: Difficulty; label: string }[] = [
   { value: "easy", label: "Easy" },
   { value: "intermediate", label: "Intermediate" },
   { value: "hard", label: "Hard" },
+];
+
+const MODES: { value: QuizMode; label: string }[] = [
+  { value: "typing", label: "Type the answer" },
+  { value: "flashcard", label: "Flash cards" },
 ];
 
 const NEXT_DIFFICULTY: Record<Difficulty, Difficulty | null> = {
@@ -31,7 +56,15 @@ function restartsOnMistake(difficulty: Difficulty): boolean {
   return difficulty !== "easy";
 }
 
-function difficultyInstructions(difficulty: Difficulty, seconds: number): string {
+function difficultyInstructions(difficulty: Difficulty, seconds: number, mode: QuizMode): string {
+  // Flash cards have no typed attempts — you mark each card once, so a miss
+  // on Intermediate or Hard restarts the quiz straight away.
+  if (mode === "flashcard") {
+    if (difficulty === "easy") {
+      return `You'll see an English word and have ${seconds} seconds to recall its hiragana or katakana. Press Show answer when you're ready, then mark whether you got it. Running out of time counts as a miss.`;
+    }
+    return `${seconds} seconds per card. Mark a card as missed (or run out of time on it) and the whole quiz restarts from the beginning.`;
+  }
   if (difficulty === "easy") {
     return `You'll see an English word and have ${seconds} seconds to type its hiragana or katakana. Press Enter or Submit when you're done — it auto-submits when time runs out.`;
   }
@@ -50,10 +83,18 @@ function shuffle<T>(arr: T[]): T[] {
   return copy;
 }
 
+// NFC so visually identical kana typed in a different Unicode form (e.g. a
+// decomposed が = か + combining dakuten) still counts as a match. Romaji
+// still in the box (a trailing "n", or text pasted in) is converted to kana
+// first — the box converts everything else as it's typed.
+function normalizeKana(text: string): string {
+  return toKanaFinal(text.trim()).normalize("NFC");
+}
+
 function isAnswerCorrect(entry: VocabularyEntry, submitted: string): boolean {
-  const normalized = submitted.trim();
+  const normalized = normalizeKana(submitted);
   if (!normalized) return false;
-  return [...entry.hiragana, ...entry.katakana].some((target) => target.trim() === normalized);
+  return entry.kana.some((target) => normalizeKana(target) === normalized);
 }
 
 /** Zero-padded hh:mm:ss, e.g. 185 seconds -> "00:03:05". */
@@ -66,14 +107,15 @@ function formatOverallTime(totalSeconds: number): string {
   return `${pad(hh)}:${pad(mm)}:${pad(ss)}`;
 }
 
-type Phase = "setup" | "countdown" | "revealed" | "done";
+// "grading" is flash-card only: the answer is showing and you mark yourself.
+type Phase = "setup" | "countdown" | "grading" | "revealed" | "done";
 
 interface MissedWord {
   word: VocabularyEntry;
   submitted: string;
 }
 
-function EnglishQuiz({ words, settings }: Props) {
+function EnglishQuiz({ words, hasAnyWords, settings, mode, onModeChange, onFinished }: Props) {
   // Per-word, auto-advance and overall timers all come from the Settings tab.
   const countdownSecondsFor = (d: Difficulty) => settings.wordSeconds[d];
   const autoAdvanceSeconds = settings.autoAdvanceSeconds;
@@ -84,6 +126,9 @@ function EnglishQuiz({ words, settings }: Props) {
   const [secondsLeft, setSecondsLeft] = useState(countdownSecondsFor("easy"));
   const [answerInput, setAnswerInput] = useState("");
   const [submittedAnswer, setSubmittedAnswer] = useState("");
+  // Whether the round now being revealed was right — set when it's graded,
+  // since a flash card has no typed answer to re-check.
+  const [roundCorrect, setRoundCorrect] = useState(false);
   const [score, setScore] = useState(0);
   const [missedWords, setMissedWords] = useState<MissedWord[]>([]);
   const [unansweredWords, setUnansweredWords] = useState<VocabularyEntry[]>([]);
@@ -109,6 +154,8 @@ function EnglishQuiz({ words, settings }: Props) {
   const intervalRef = useRef<number | null>(null);
   const overallIntervalRef = useRef<number | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const showAnswerRef = useRef<HTMLButtonElement | null>(null);
+  const gotItRef = useRef<HTMLButtonElement | null>(null);
   const nextButtonRef = useRef<HTMLButtonElement | null>(null);
   const doneActionsRef = useRef<HTMLDivElement | null>(null);
   // Kept in sync every render so the overall timer's interval — which only
@@ -134,11 +181,6 @@ function EnglishQuiz({ words, settings }: Props) {
       overallIntervalRef.current = null;
     }
   };
-
-  useEffect(() => {
-    clearTimer();
-    clearOverallTimer();
-  }, []);
 
   /** Starts (or restarts) a quiz session. Takes the difficulty explicitly
    * rather than reading the `difficulty` state, so "proceed to next level"
@@ -174,8 +216,13 @@ function EnglishQuiz({ words, settings }: Props) {
 
   useEffect(() => {
     if (phase !== "countdown") return;
-    inputRef.current?.focus();
-  }, [phase, index, queue]);
+    (mode === "flashcard" ? showAnswerRef : inputRef).current?.focus();
+  }, [phase, index, queue, mode]);
+
+  useEffect(() => {
+    if (phase !== "grading") return;
+    gotItRef.current?.focus();
+  }, [phase, index]);
 
   /** Ends the round. On a correct answer, or a wrong one on Easy, this just
    * reveals and lets the quiz continue as usual. On Intermediate/Hard, a
@@ -184,10 +231,14 @@ function EnglishQuiz({ words, settings }: Props) {
    * Any wrong answer — restart-triggering or not — is recorded to
    * missedWords, so the eventual "done" screen can list every word missed
    * across the whole session, including ones that caused a restart. */
-  const finalize = (submitted: string) => {
+  const finalize = (typed: string) => {
     clearTimer();
+    // Shown and recorded as kana, even if a trailing romaji "n" was left.
+    const submitted = toKanaFinal(typed);
     setSubmittedAnswer(submitted);
-    if (isAnswerCorrect(queue[index], submitted)) {
+    const correct = isAnswerCorrect(queue[index], submitted);
+    setRoundCorrect(correct);
+    if (correct) {
       setScore((s) => s + 1);
       setPendingRestart(false);
     } else {
@@ -220,6 +271,32 @@ function EnglishQuiz({ words, settings }: Props) {
     return clearTimer;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, index, queue, paused]);
+
+  /** Flash cards: stop this card's timer and show the answer for grading. */
+  const showAnswer = () => {
+    clearTimer();
+    setPhase("grading");
+  };
+
+  /** Flash cards: you've seen the answer, so a known card or an Easy miss
+   * moves straight on. A miss on Intermediate/Hard shows the reveal screen
+   * with the restart notice, same as a wrong typed answer. */
+  const gradeCard = (gotIt: boolean) => {
+    setSubmittedAnswer("");
+    setRoundCorrect(gotIt);
+    if (gotIt) {
+      setScore((s) => s + 1);
+    } else {
+      setMissedWords((prev) => [...prev, { word: queue[index], submitted: "" }]);
+      if (restartsOnMistake(difficulty)) {
+        setPendingRestart(true);
+        setPhase("revealed");
+        return;
+      }
+    }
+    setPendingRestart(false);
+    nextWord();
+  };
 
   /** A submit during the countdown: right away on a correct guess, otherwise
    * spends one of the allowed attempts and lets the user try again until
@@ -315,8 +392,10 @@ function EnglishQuiz({ words, settings }: Props) {
    * the overall budget running out ends the session outright either way. */
   const endQuizDueToOverallTimeout = () => {
     clearTimer();
-    if (phaseRef.current === "countdown") {
-      const submitted = inputRef.current?.value ?? "";
+    // A flash card still showing its answer when time runs out was never
+    // marked, so it counts as a miss — same as an empty typed answer.
+    if (phaseRef.current === "countdown" || phaseRef.current === "grading") {
+      const submitted = toKanaFinal(inputRef.current?.value ?? "");
       const word = queueRef.current[indexRef.current];
       if (isAnswerCorrect(word, submitted)) {
         setScore((s) => s + 1);
@@ -330,7 +409,7 @@ function EnglishQuiz({ words, settings }: Props) {
     setPhase("done");
   };
 
-  const isQuizActive = phase === "countdown" || phase === "revealed";
+  const isQuizActive = phase === "countdown" || phase === "grading" || phase === "revealed";
 
   // Overall session budget — ticks continuously from quiz start to quiz end,
   // independent of per-word phase changes (it does NOT reset between words).
@@ -365,10 +444,20 @@ function EnglishQuiz({ words, settings }: Props) {
   }, [phase, index]);
 
   // Focus the first end-of-quiz action so the arrow keys can move between
-  // them straight away.
+  // them straight away, and report the result.
   useEffect(() => {
     if (phase !== "done") return;
     doneActionsRef.current?.querySelector("button")?.focus();
+    onFinished?.({
+      mode,
+      difficulty,
+      score,
+      total: queue.length,
+      missed: missedWords.length,
+      ranOutOfTime: unansweredWords.length > 0,
+    });
+    // Only on entering "done" — the values are final by then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase]);
 
   // Left/Up and Right/Down move focus between the end-of-quiz buttons,
@@ -415,7 +504,9 @@ function EnglishQuiz({ words, settings }: Props) {
   if (words.length === 0) {
     return (
       <p className="message">
-        Add some words in the Word list tab first, then come back here to quiz yourself.
+        {hasAnyWords
+          ? "None of the words are in your quiz right now. Turn some on (or un-skip them) on the Words page."
+          : "There are no words yet. Once an admin adds some on the Admin page, you can quiz yourself here."}
       </p>
     );
   }
@@ -426,6 +517,21 @@ function EnglishQuiz({ words, settings }: Props) {
         <p>
           {words.length} word{words.length === 1 ? "" : "s"} loaded.
         </p>
+
+        <div className="quiz-difficulty-select" role="tablist" aria-label="Answer mode">
+          {MODES.map(({ value, label }) => (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={mode === value}
+              className={`quiz-difficulty-btn${mode === value ? " quiz-difficulty-btn-active" : ""}`}
+              onClick={() => onModeChange(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
 
         <div className="quiz-difficulty-select" role="tablist" aria-label="Difficulty">
           {DIFFICULTIES.map(({ value, label }) => (
@@ -442,7 +548,7 @@ function EnglishQuiz({ words, settings }: Props) {
           ))}
         </div>
 
-        <p className="quiz-instructions">{difficultyInstructions(difficulty, countdownSecondsFor(difficulty))}</p>
+        <p className="quiz-instructions">{difficultyInstructions(difficulty, countdownSecondsFor(difficulty), mode)}</p>
         <button className="btn btn-primary" onClick={() => startQuiz()}>
           Start quiz
         </button>
@@ -465,10 +571,15 @@ function EnglishQuiz({ words, settings }: Props) {
             <ul className="quiz-missed-list">
               {missedWords.map(({ word, submitted }, i) => (
                 <li key={`${word.id}-${i}`} className="quiz-missed-item">
-                  <span className="quiz-missed-english">{word.english}</span>
+                  <span className="quiz-missed-english">{wordLabel(word)}</span>
                   <span className="quiz-missed-detail">
-                    {submitted.trim() ? `You wrote "${submitted.trim()}"` : "No answer"} — correct:{" "}
-                    {[...word.hiragana, ...word.katakana].join(" / ")}
+                    {mode === "flashcard"
+                      ? "Missed"
+                      : submitted.trim()
+                        ? `You wrote "${submitted.trim()}"`
+                        : "No answer"}{" "}
+                    — correct:{" "}
+                    {word.kana.join(" / ")}
                   </span>
                 </li>
               ))}
@@ -482,9 +593,9 @@ function EnglishQuiz({ words, settings }: Props) {
             <ul className="quiz-missed-list">
               {unansweredWords.map((word, i) => (
                 <li key={`${word.id}-${i}`} className="quiz-missed-item">
-                  <span className="quiz-missed-english">{word.english}</span>
+                  <span className="quiz-missed-english">{wordLabel(word)}</span>
                   <span className="quiz-missed-detail">
-                    {[...word.hiragana, ...word.katakana].join(" / ")}
+                    {word.kana.join(" / ")}
                   </span>
                 </li>
               ))}
@@ -516,7 +627,7 @@ function EnglishQuiz({ words, settings }: Props) {
   const current = queue[index];
 
   if (phase === "revealed") {
-    const correct = isAnswerCorrect(current, submittedAnswer);
+    const correct = roundCorrect;
     return (
       <div className="quiz-active">
         {overallTimerBadge}
@@ -525,32 +636,32 @@ function EnglishQuiz({ words, settings }: Props) {
         </div>
 
         <div className="quiz-card">
-          <div className="quiz-romaji">{current.english}</div>
+          <div className="quiz-prompt">{wordLabel(current)}</div>
 
           <div className={`quiz-feedback ${correct ? "quiz-feedback-correct" : "quiz-feedback-incorrect"}`}>
-            {correct ? "Correct!" : pendingRestart ? "Not quite — restarting the quiz" : "Not quite"}
+            {correct
+              ? "Correct!"
+              : pendingRestart
+                ? "Not quite — restarting the quiz"
+                : mode === "flashcard"
+                  ? "Time's up"
+                  : "Not quite"}
           </div>
 
           <div className="quiz-answer">
-            <div className="quiz-answer-row">
-              <span className="quiz-answer-label">Your answer</span>
-              <span className="quiz-answer-value quiz-answer-value-sm">
-                {submittedAnswer.trim() || "(blank)"}
-              </span>
-            </div>
-            {current.hiragana.length > 0 && (
+            {mode === "typing" && (
               <div className="quiz-answer-row">
-                <span className="quiz-answer-label">Hiragana</span>
+                <span className="quiz-answer-label">Your answer</span>
                 <span className="quiz-answer-value quiz-answer-value-sm">
-                  {current.hiragana.join(" / ")}
+                  {submittedAnswer.trim() || "(blank)"}
                 </span>
               </div>
             )}
-            {current.katakana.length > 0 && (
+            {current.kana.length > 0 && (
               <div className="quiz-answer-row">
-                <span className="quiz-answer-label">Katakana</span>
+                <span className="quiz-answer-label">Hiragana / Katakana</span>
                 <span className="quiz-answer-value quiz-answer-value-sm">
-                  {current.katakana.join(" / ")}
+                  {current.kana.join(" / ")}
                 </span>
               </div>
             )}
@@ -576,6 +687,45 @@ function EnglishQuiz({ words, settings }: Props) {
     );
   }
 
+  if (phase === "grading") {
+    return (
+      <div className="quiz-active">
+        {overallTimerBadge}
+        <div className="quiz-progress-label">
+          Word {index + 1} of {queue.length} · Score {score}
+        </div>
+
+        <div className="quiz-card">
+          <div className="quiz-prompt">{wordLabel(current)}</div>
+          <div className="quiz-answer">
+            <div className="quiz-answer-row">
+              <span className="quiz-answer-label">Hiragana / Katakana</span>
+              <span className="quiz-answer-value quiz-answer-value-sm">
+                {current.kana.join(" / ")}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <p className="quiz-hint">Did you get it right?</p>
+
+        <div className="controls">
+          <button
+            ref={gotItRef}
+            type="button"
+            className="btn btn-primary"
+            onClick={() => gradeCard(true)}
+          >
+            Got it
+          </button>
+          <button type="button" className="btn btn-secondary" onClick={() => gradeCard(false)}>
+            Missed it
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (paused) {
     return (
       <div className="quiz-active">
@@ -585,7 +735,7 @@ function EnglishQuiz({ words, settings }: Props) {
         </div>
 
         <div className="quiz-card">
-          <div className="quiz-romaji">Paused</div>
+          <div className="quiz-prompt">Paused</div>
           <p className="quiz-hint">Resuming will skip this word and move it to the end.</p>
         </div>
 
@@ -614,29 +764,41 @@ function EnglishQuiz({ words, settings }: Props) {
       </div>
 
       <div className="quiz-card">
-        <div className="quiz-romaji">{current.english}</div>
+        <div className="quiz-prompt">{wordLabel(current)}</div>
 
         <div className="quiz-timer-label">
-          {secondsLeft}s left · {attemptsLeft} attempt{attemptsLeft === 1 ? "" : "s"} left
+          {secondsLeft}s left
+          {mode === "typing" && ` · ${attemptsLeft} attempt${attemptsLeft === 1 ? "" : "s"} left`}
         </div>
 
-        {attemptMessage && <p className="quiz-attempt-message">{attemptMessage}</p>}
-
-        <form className="quiz-answer-form" onSubmit={handleSubmit}>
-          <input
-            ref={inputRef}
-            className="quiz-answer-input"
-            value={answerInput}
-            onChange={(e) => setAnswerInput(e.target.value)}
-            placeholder="Type hiragana or katakana…"
-            autoComplete="off"
-            autoCapitalize="off"
-            spellCheck={false}
-          />
-          <button type="submit" className="btn btn-primary">
-            Submit
+        {mode === "flashcard" ? (
+          <button
+            ref={showAnswerRef}
+            type="button"
+            className="btn btn-primary"
+            onClick={showAnswer}
+          >
+            Show answer
           </button>
-        </form>
+        ) : (
+          <>
+            {attemptMessage && <p className="quiz-attempt-message">{attemptMessage}</p>}
+
+            <form className="quiz-answer-form" onSubmit={handleSubmit}>
+              <KanaInput
+                ref={inputRef}
+                className="quiz-answer-input"
+                value={answerInput}
+                onValueChange={setAnswerInput}
+                placeholder="Type kana or romaji (neko → ねこ, NEKO → ネコ)…"
+                autoComplete="off"
+              />
+              <button type="submit" className="btn btn-primary">
+                Submit
+              </button>
+            </form>
+          </>
+        )}
       </div>
 
       <div className="controls">

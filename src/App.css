@@ -1,13 +1,21 @@
 .app {
-  min-height: 100dvh;
+  flex: 1 0 auto;
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 1rem;
-  padding: 1.5rem 1rem 2.5rem;
+  padding: 1.5rem 1rem 1.5rem;
   box-sizing: border-box;
   max-width: 520px;
   margin: 0 auto;
+}
+
+.site-footer {
+  padding: 0.75rem 1rem 1.25rem;
+  text-align: center;
+  font-size: 0.8rem;
+  color: #888;
 }
 
 .top-nav {
@@ -34,80 +42,228 @@
   color: #fff;
 }
 
-.app-header {
+.top-nav-icon-btn {
+  flex: 0 0 auto;
+  min-width: 2.5rem;
+  line-height: 1;
+}
+
+.top-nav-end {
+  justify-content: flex-end;
+}
+
+.app-notice {
+  width: 100%;
+}
+
+/* Room for the admin's form and the word list side by side. */
+.app-wide {
+  max-width: 1040px;
+}
+
+.guest-banner {
+  width: 100%;
+  text-align: center;
+  font-size: 0.85rem;
+}
+
+.settings,
+.admin-page,
+.auth-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  width: 100%;
+}
+
+.auth-header {
   text-align: center;
 }
 
-.app-header h1 {
+.auth-header h1 {
   margin: 0 0 0.25rem;
   font-size: 1.6rem;
 }
 
-.app-header p {
+.auth-header p {
   margin: 0;
   color: #666;
-  font-size: 0.95rem;
 }
 
-.mode-toggle {
-  display: flex;
-  gap: 0.25rem;
-  padding: 0.25rem;
-  background: #eef0f3;
-  border-radius: 999px;
-}
-
-.mode-btn {
-  border: none;
-  background: transparent;
-  padding: 0.5rem 1.25rem;
-  border-radius: 999px;
-  font-size: 0.95rem;
-  font-weight: 600;
-  color: #555;
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
-}
-
-.mode-btn:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
-}
-
-.mode-btn-active {
-  background: #fff;
-  color: #111;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
-}
-
-.canvas-shell {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 1 / 1;
-  border-radius: 16px;
-  overflow: hidden;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
-  background: #fff;
-}
-
-.draw-canvas {
-  width: 100%;
-  height: 100%;
-  display: block;
-  touch-action: none;
-  cursor: crosshair;
-}
-
-.canvas-placeholder {
-  position: absolute;
-  inset: 0;
+.auth-divider {
   display: flex;
   align-items: center;
-  justify-content: center;
-  color: #bbb;
-  font-size: 1.4rem;
-  pointer-events: none;
-  user-select: none;
+  gap: 0.75rem;
+  color: #888;
+  font-size: 0.85rem;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid #ddd;
+}
+
+.auth-passkey-btn {
+  flex: none;
+  width: 100%;
+}
+
+.auth-footnote {
+  margin: 0;
+  text-align: center;
+}
+
+.auth-forgot-link {
+  align-self: flex-end;
+  font-size: 0.85rem;
+}
+
+.password-rules {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+  color: #666;
+}
+
+.password-rule-met {
+  color: #15803d;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.account-details {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+}
+
+.account-details div {
+  display: flex;
+  gap: 0.75rem;
+}
+
+.account-details dt {
+  min-width: 4rem;
+  color: #666;
+  font-weight: 600;
+}
+
+.account-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.account-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.account-list-item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.account-list-main {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Admin › Users: details on top, the row's actions on their own line below. */
+.user-row {
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+
+.user-row-disabled .account-list-main {
+  opacity: 0.65;
+}
+
+.user-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-top: 0.3rem;
+}
+
+.user-tag-disabled {
+  color: #b91c1c;
+  background: #fde8e8;
+}
+
+.user-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.9rem;
+  flex-basis: 100%;
+}
+
+.user-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+.account-list-sub {
+  display: block;
+  font-size: 0.85rem;
+}
+
+.audit-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.audit-filters select,
+.audit-filters input {
+  flex: 1 1 8rem;
+  min-width: 0;
+  padding: 0.55rem 0.65rem;
+  border-radius: 10px;
+  border: 1px solid #d1d5db;
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.audit-filters .btn {
+  flex: 0 0 auto;
+  padding: 0.55rem 1rem;
+}
+
+.audit-failed {
+  color: #dc2626;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.audit-details {
+  margin-top: 0.15rem;
+  font-size: 0.85rem;
+}
+
+/* Hints as standalone paragraphs: the form's gap already spaces them. */
+.word-form p.word-form-hint {
+  margin: 0;
 }
 
 .controls {
@@ -151,45 +307,6 @@
   color: #dc2626;
 }
 
-.result {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 1rem 2rem;
-  border-radius: 16px;
-  background: #f3f4f6;
-}
-
-.result-letter {
-  font-size: 4rem;
-  font-weight: 700;
-  line-height: 1;
-}
-
-.result-confidence {
-  color: #666;
-  font-size: 0.9rem;
-}
-
-.preview {
-  width: 100%;
-}
-
-.preview summary {
-  cursor: pointer;
-  color: #666;
-  font-size: 0.9rem;
-}
-
-.preview img {
-  margin-top: 0.5rem;
-  max-width: 200px;
-  border: 1px solid #e5e7eb;
-  border-radius: 8px;
-}
-
-.word-quiz-app,
 .word-manager,
 .quiz-setup,
 .quiz-active,
@@ -207,6 +324,18 @@
   padding: 1rem;
   border-radius: 16px;
   background: #f3f4f6;
+}
+
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  width: 100%;
+}
+
+.word-form h2 {
+  margin: 0;
+  font-size: 1.1rem;
 }
 
 .word-form-grid {
@@ -281,11 +410,6 @@
   padding: 0.15rem 0.55rem;
 }
 
-.word-quiz-tag-kanji {
-  color: #2563eb;
-  background: #e8edfc;
-}
-
 .word-quiz-tag-typing {
   color: #7c3aed;
   background: #f1e8fd;
@@ -328,6 +452,153 @@
 
 .word-search-clear {
   flex-shrink: 0;
+}
+
+/* ---- Words page ---- */
+
+.words-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  width: 100%;
+}
+
+.words-main,
+.words-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+/* Admins: the add/edit form beside the list, both top-aligned. On narrow
+   screens there's no room, so the form stacks above the list instead. */
+@media (min-width: 760px) {
+  .words-page-admin {
+    display: grid;
+    grid-template-columns: minmax(16rem, 20rem) 1fr;
+    align-items: start;
+  }
+}
+
+.words-header {
+  display: flex;
+  flex-direction: column;
+}
+
+.words-header h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.words-header p {
+  margin: 0.15rem 0 0;
+  font-size: 0.85rem;
+}
+
+/* The list scrolls in its own box; overscroll-behavior keeps reaching its
+   top or bottom from carrying on into a page scroll. */
+.words-scroll {
+  /* Positioned so each row's offsetTop is measured from the list itself. */
+  position: relative;
+  /* Whatever height is left after the controls above and the page bar
+     below, so the whole page fits on screen (never shorter than 13rem). */
+  max-height: max(13rem, calc(100dvh - 30rem));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.5rem;
+  border-radius: 12px;
+  border: 1px solid #e5e7eb;
+}
+
+.word-item-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.word-item-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+
+/* Under the list: the page controls (when there's more than one page) and
+   the page-size picker. */
+.word-list-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem 1.25rem;
+}
+
+.word-page-size {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
+.word-page-size select {
+  padding: 0.35rem 0.4rem;
+  border-radius: 8px;
+  border: 1px solid #d1d5db;
+  font: inherit;
+}
+
+.word-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+}
+
+.word-pager-btn {
+  min-width: 2.4rem;
+  padding: 0.45rem 0.6rem;
+  border: none;
+  border-radius: 8px;
+  background: #e5e7eb;
+  color: #111;
+  font: inherit;
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.word-pager-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.word-pager-jump {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0 0.25rem;
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
+.word-pager-jump input {
+  width: 3.6rem;
+  padding: 0.35rem 0.4rem;
+  border-radius: 8px;
+  border: 1px solid #d1d5db;
+  font: inherit;
+  text-align: center;
+}
+
+.word-item-editing {
+  outline: 2px solid #2563eb;
+  outline-offset: -1px;
 }
 
 .word-quiz-filter {
@@ -427,6 +698,8 @@
 
 .word-bulk-skip-all {
   color: #b45309;
+  font-size: 0.85rem;
+  font-weight: 600;
 }
 
 .word-bulk-skip-all input {
@@ -492,7 +765,7 @@
   text-align: left;
 }
 
-.word-item-main:hover .word-romaji {
+.word-item-main:hover .word-english {
   text-decoration: underline;
 }
 
@@ -517,14 +790,6 @@
   align-items: center;
   gap: 1rem;
   padding: 1.5rem 1.25rem 1.25rem;
-}
-
-.word-preview-kanji {
-  font-size: 4rem;
-  font-weight: 700;
-  line-height: 1.1;
-  overflow-wrap: anywhere;
-  text-align: center;
 }
 
 .word-preview-fields {
@@ -569,7 +834,7 @@
   display: flex;
 }
 
-.word-romaji {
+.word-english {
   font-weight: 600;
 }
 
@@ -746,33 +1011,10 @@
   justify-content: center;
 }
 
-.quiz-romaji {
+.quiz-prompt {
   font-size: 2.2rem;
   font-weight: 700;
   letter-spacing: 0.02em;
-}
-
-.quiz-timer-ring {
-  width: 130px;
-  height: 130px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: conic-gradient(#2563eb var(--pct), #e0e3e8 var(--pct));
-  transition: background 1s linear;
-}
-
-.quiz-timer-ring span {
-  width: 100px;
-  height: 100px;
-  border-radius: 50%;
-  background: #fff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 2.2rem;
-  font-weight: 700;
 }
 
 .quiz-hint {
@@ -780,38 +1022,6 @@
   color: #666;
   font-size: 0.9rem;
   text-align: center;
-}
-
-.quiz-reveal-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 2rem 1.25rem;
-  background: #fff;
-  overflow-y: auto;
-}
-
-.quiz-reveal-content {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 1.25rem;
-  width: 100%;
-  max-width: min(92vw, 900px);
-  text-align: center;
-  margin: auto;
-}
-
-.quiz-romaji-lg {
-  font-size: 2.4rem;
-}
-
-.quiz-reveal-next {
-  width: 100%;
-  max-width: 280px;
 }
 
 .quiz-answer {
@@ -839,17 +1049,14 @@
 }
 
 .quiz-answer-value {
-  /* font-size is set inline per-value so it scales with character count
-     and viewport width — see answerFontSize() in Quiz.tsx. */
   font-weight: 700;
   line-height: 1.1;
   white-space: nowrap;
 }
 
-/* The English-to-kana typing quiz nests its answer rows inside .quiz-card,
+/* The quiz nests its answer rows inside .quiz-card,
    which shares the same background as .quiz-answer-row — give them a
-   contrasting surface and a fixed, moderate size (not the kanji-quiz's
-   inline per-character scaling, which is unnecessary at 1-2 word length). */
+   contrasting surface and a fixed, moderate size. */
 .quiz-card .quiz-answer-row {
   background: #fff;
 }
@@ -924,205 +1131,430 @@
   color: #dc2626;
 }
 
+/* Dark theme. Applies when the OS prefers dark and the user hasn't picked
+   Light, or whenever they picked Dark (data-theme on <html>, see
+   src/lib/theme.ts). :where() keeps the prefix at zero specificity, so
+   these rules override the light ones exactly as before — by order. */
 @media (prefers-color-scheme: dark) {
-  .app {
+  :where(:root:not([data-theme="light"])) .word-page-size select {
+    background: #111;
+    border-color: #333;
     color: #eee;
   }
-  .app-header p {
-    color: #aaa;
+  :where(:root:not([data-theme="light"])) .user-tag-disabled {
+    color: #fca5a5;
+    background: #3b1515;
   }
-  .canvas-shell {
-    box-shadow: 0 2px 14px rgba(0, 0, 0, 0.5);
-  }
-  .btn-secondary {
+  :where(:root:not([data-theme="light"])) .word-pager-btn {
     background: #2a2a2a;
     color: #eee;
   }
-  .result {
-    background: #1f1f1f;
+  :where(:root:not([data-theme="light"])) .word-pager-jump input {
+    background: #111;
+    border-color: #333;
+    color: #eee;
   }
-  .result-confidence {
+  :where(:root:not([data-theme="light"])) .words-scroll {
+    border-color: #333;
+  }
+  :where(:root:not([data-theme="light"])) .audit-filters select,
+:where(:root:not([data-theme="light"])) .audit-filters input {
+    background: #111;
+    border-color: #333;
+    color: #eee;
+  }
+  :where(:root:not([data-theme="light"])) .auth-header p {
     color: #aaa;
   }
-  .preview summary {
+  :where(:root:not([data-theme="light"])) .auth-divider {
+    color: #999;
+  }
+  :where(:root:not([data-theme="light"])) .auth-divider::before,
+:where(:root:not([data-theme="light"])) .auth-divider::after {
+    border-top-color: #333;
+  }
+  :where(:root:not([data-theme="light"])) .password-rules {
     color: #aaa;
   }
-  .mode-toggle {
+  :where(:root:not([data-theme="light"])) .password-rule-met {
+    color: #4ade80;
+  }
+  :where(:root:not([data-theme="light"])) .account-details dt {
+    color: #aaa;
+  }
+  :where(:root:not([data-theme="light"])) .account-list-item {
+    background: #111;
+  }
+  :where(:root:not([data-theme="light"])) .app {
+    color: #eee;
+  }
+  :where(:root:not([data-theme="light"])) .btn-secondary {
+    background: #2a2a2a;
+    color: #eee;
+  }
+  :where(:root:not([data-theme="light"])) .quiz-difficulty-select {
     background: #262626;
   }
-  .mode-btn {
+  :where(:root:not([data-theme="light"])) .quiz-difficulty-btn {
     color: #aaa;
   }
-  .mode-btn-active {
+  :where(:root:not([data-theme="light"])) .quiz-difficulty-btn-active {
     background: #3a3a3a;
     color: #fff;
   }
-  .quiz-difficulty-select {
+  :where(:root:not([data-theme="light"])) .word-quiz-filter {
     background: #262626;
   }
-  .quiz-difficulty-btn {
+  :where(:root:not([data-theme="light"])) .word-quiz-filter-btn {
     color: #aaa;
   }
-  .quiz-difficulty-btn-active {
+  :where(:root:not([data-theme="light"])) .word-quiz-filter-btn-active {
     background: #3a3a3a;
     color: #fff;
   }
-  .word-quiz-filter {
-    background: #262626;
-  }
-  .word-quiz-filter-btn {
-    color: #aaa;
-  }
-  .word-quiz-filter-btn-active {
-    background: #3a3a3a;
-    color: #fff;
-  }
-  .top-nav-btn {
+  :where(:root:not([data-theme="light"])) .top-nav-btn {
     background: #262626;
     color: #aaa;
   }
-  .top-nav-btn-active {
+  :where(:root:not([data-theme="light"])) .top-nav-btn-active {
     background: #fff;
     color: #111;
   }
-  .word-form {
+  :where(:root:not([data-theme="light"])) .word-form {
     background: #1f1f1f;
   }
-  .word-form label {
+  :where(:root:not([data-theme="light"])) .word-form label {
     color: #aaa;
   }
-  .word-form input {
+  :where(:root:not([data-theme="light"])) .word-form input {
     background: #111;
     border-color: #333;
     color: #eee;
   }
-  .word-form-hint {
+  :where(:root:not([data-theme="light"])) .word-form-hint {
     color: #777;
   }
-  .word-form .word-form-checkbox {
+  :where(:root:not([data-theme="light"])) .word-form .word-form-checkbox {
     color: #ccc;
   }
-  .word-quiz-tag-kanji {
-    color: #8ab0ff;
-    background: #1b2740;
-  }
-  .word-quiz-tag-typing {
+  :where(:root:not([data-theme="light"])) .word-quiz-tag-typing {
     color: #c9a4fb;
     background: #2a1f42;
   }
-  .word-quiz-tag-disabled {
+  :where(:root:not([data-theme="light"])) .word-quiz-tag-disabled {
     color: #999;
     background: #262626;
   }
-  .word-quiz-tag-skip {
+  :where(:root:not([data-theme="light"])) .word-quiz-tag-skip {
     color: #fbbf24;
     background: #3a2c0d;
   }
-  .word-list-empty {
+  :where(:root:not([data-theme="light"])) .word-list-empty {
     color: #888;
   }
-  .word-search-input {
+  :where(:root:not([data-theme="light"])) .word-search-input {
     background: #111;
     border-color: #333;
     color: #eee;
   }
-  .word-item {
+  :where(:root:not([data-theme="light"])) .word-item {
     background: #1a1a1a;
     border-color: #2e2e2e;
   }
-  .word-scripts {
+  :where(:root:not([data-theme="light"])) .word-scripts {
     color: #ddd;
   }
-  .word-preview {
+  :where(:root:not([data-theme="light"])) .word-preview {
     background: #1a1a1a;
     color: #eee;
   }
-  .word-preview::backdrop {
+  :where(:root:not([data-theme="light"])) .word-preview::backdrop {
     background: rgba(0, 0, 0, 0.7);
   }
-  .word-preview-field {
+  :where(:root:not([data-theme="light"])) .word-preview-field {
     background: #262626;
   }
-  .word-preview-field dt {
+  :where(:root:not([data-theme="light"])) .word-preview-field dt {
     color: #aaa;
   }
-  .word-preview-empty {
+  :where(:root:not([data-theme="light"])) .word-preview-empty {
     color: #666;
   }
-  .word-item-skip {
+  :where(:root:not([data-theme="light"])) .word-item-skip {
     color: #fbbf24;
   }
-  .word-item-skip input {
+  :where(:root:not([data-theme="light"])) .word-item-skip input {
     accent-color: #fbbf24;
   }
-  .word-bulk-select-all {
+  :where(:root:not([data-theme="light"])) .word-bulk-select-all {
     color: #ccc;
   }
-  .word-bulk-skip-all {
+  :where(:root:not([data-theme="light"])) .word-bulk-skip-all {
     color: #fbbf24;
   }
-  .word-bulk-skip-all input {
+  :where(:root:not([data-theme="light"])) .word-bulk-skip-all input {
     accent-color: #fbbf24;
   }
-  .word-bulk-actions {
+  :where(:root:not([data-theme="light"])) .word-bulk-actions {
     background: #262626;
   }
-  .word-bulk-count {
+  :where(:root:not([data-theme="light"])) .word-bulk-count {
     color: #eee;
   }
-  .word-bulk-btn {
+  :where(:root:not([data-theme="light"])) .word-bulk-btn {
     background: #1a1a1a;
     color: #8ab0ff;
   }
-  .word-bulk-btn-danger {
+  :where(:root:not([data-theme="light"])) .word-bulk-btn-danger {
     color: #f28b82;
   }
-  .word-bulk-message {
+  :where(:root:not([data-theme="light"])) .word-bulk-message {
     color: #aaa;
   }
-  .word-pagination-label {
+  :where(:root:not([data-theme="light"])) .word-pagination-label {
     color: #aaa;
   }
-  .quiz-missed-item {
+  :where(:root:not([data-theme="light"])) .quiz-missed-item {
     background: #1a1a1a;
     border-color: #2e2e2e;
   }
-  .quiz-missed-detail {
+  :where(:root:not([data-theme="light"])) .quiz-missed-detail {
     color: #aaa;
   }
-  .quiz-instructions,
-  .quiz-progress-label,
-  .quiz-hint {
+  :where(:root:not([data-theme="light"])) .quiz-instructions,
+  :where(:root:not([data-theme="light"])) .quiz-progress-label,
+  :where(:root:not([data-theme="light"])) .quiz-hint {
     color: #aaa;
   }
-  .quiz-card {
+  :where(:root:not([data-theme="light"])) .quiz-card {
     background: #1f1f1f;
   }
-  .quiz-timer-ring {
-    background: conic-gradient(#3b82f6 var(--pct), #333 var(--pct));
-  }
-  .quiz-timer-ring span {
-    background: #1f1f1f;
-    color: #eee;
-  }
-  .quiz-answer-row {
+  :where(:root:not([data-theme="light"])) .quiz-answer-row {
     background: #111;
   }
-  .quiz-card .quiz-answer-row {
+  :where(:root:not([data-theme="light"])) .quiz-card .quiz-answer-row {
     background: #111;
   }
-  .quiz-answer-label {
+  :where(:root:not([data-theme="light"])) .quiz-answer-label {
     color: #999;
   }
-  .quiz-reveal-overlay {
-    background: #0d0d0d;
-  }
-  .quiz-timer-label {
+  :where(:root:not([data-theme="light"])) .quiz-timer-label {
     color: #aaa;
   }
-  .quiz-answer-input {
+  :where(:root:not([data-theme="light"])) .quiz-answer-input {
     background: #111;
     border-color: #333;
     color: #eee;
   }
+}
+
+:where(:root[data-theme="dark"]) .app {
+  color: #eee;
+}
+:where(:root[data-theme="dark"]) .btn-secondary {
+  background: #2a2a2a;
+  color: #eee;
+}
+:where(:root[data-theme="dark"]) .quiz-difficulty-select {
+  background: #262626;
+}
+:where(:root[data-theme="dark"]) .quiz-difficulty-btn {
+  color: #aaa;
+}
+:where(:root[data-theme="dark"]) .quiz-difficulty-btn-active {
+  background: #3a3a3a;
+  color: #fff;
+}
+:where(:root[data-theme="dark"]) .word-quiz-filter {
+  background: #262626;
+}
+:where(:root[data-theme="dark"]) .word-quiz-filter-btn {
+  color: #aaa;
+}
+:where(:root[data-theme="dark"]) .word-quiz-filter-btn-active {
+  background: #3a3a3a;
+  color: #fff;
+}
+:where(:root[data-theme="dark"]) .top-nav-btn {
+  background: #262626;
+  color: #aaa;
+}
+:where(:root[data-theme="dark"]) .top-nav-btn-active {
+  background: #fff;
+  color: #111;
+}
+:where(:root[data-theme="dark"]) .word-form {
+  background: #1f1f1f;
+}
+:where(:root[data-theme="dark"]) .word-form label {
+  color: #aaa;
+}
+:where(:root[data-theme="dark"]) .word-form input {
+  background: #111;
+  border-color: #333;
+  color: #eee;
+}
+:where(:root[data-theme="dark"]) .word-form-hint {
+  color: #777;
+}
+:where(:root[data-theme="dark"]) .word-form .word-form-checkbox {
+  color: #ccc;
+}
+:where(:root[data-theme="dark"]) .word-quiz-tag-typing {
+  color: #c9a4fb;
+  background: #2a1f42;
+}
+:where(:root[data-theme="dark"]) .word-quiz-tag-disabled {
+  color: #999;
+  background: #262626;
+}
+:where(:root[data-theme="dark"]) .word-quiz-tag-skip {
+  color: #fbbf24;
+  background: #3a2c0d;
+}
+:where(:root[data-theme="dark"]) .word-list-empty {
+  color: #888;
+}
+:where(:root[data-theme="dark"]) .word-search-input {
+  background: #111;
+  border-color: #333;
+  color: #eee;
+}
+:where(:root[data-theme="dark"]) .word-item {
+  background: #1a1a1a;
+  border-color: #2e2e2e;
+}
+:where(:root[data-theme="dark"]) .word-scripts {
+  color: #ddd;
+}
+:where(:root[data-theme="dark"]) .word-preview {
+  background: #1a1a1a;
+  color: #eee;
+}
+:where(:root[data-theme="dark"]) .word-preview::backdrop {
+  background: rgba(0, 0, 0, 0.7);
+}
+:where(:root[data-theme="dark"]) .word-preview-field {
+  background: #262626;
+}
+:where(:root[data-theme="dark"]) .word-preview-field dt {
+  color: #aaa;
+}
+:where(:root[data-theme="dark"]) .word-preview-empty {
+  color: #666;
+}
+:where(:root[data-theme="dark"]) .word-item-skip {
+  color: #fbbf24;
+}
+:where(:root[data-theme="dark"]) .word-item-skip input {
+  accent-color: #fbbf24;
+}
+:where(:root[data-theme="dark"]) .word-bulk-select-all {
+  color: #ccc;
+}
+:where(:root[data-theme="dark"]) .word-bulk-skip-all {
+  color: #fbbf24;
+}
+:where(:root[data-theme="dark"]) .word-bulk-skip-all input {
+  accent-color: #fbbf24;
+}
+:where(:root[data-theme="dark"]) .word-bulk-actions {
+  background: #262626;
+}
+:where(:root[data-theme="dark"]) .word-bulk-count {
+  color: #eee;
+}
+:where(:root[data-theme="dark"]) .word-bulk-btn {
+  background: #1a1a1a;
+  color: #8ab0ff;
+}
+:where(:root[data-theme="dark"]) .word-bulk-btn-danger {
+  color: #f28b82;
+}
+:where(:root[data-theme="dark"]) .word-bulk-message {
+  color: #aaa;
+}
+:where(:root[data-theme="dark"]) .word-pagination-label {
+  color: #aaa;
+}
+:where(:root[data-theme="dark"]) .quiz-missed-item {
+  background: #1a1a1a;
+  border-color: #2e2e2e;
+}
+:where(:root[data-theme="dark"]) .quiz-missed-detail {
+  color: #aaa;
+}
+:where(:root[data-theme="dark"]) .quiz-instructions,
+:where(:root[data-theme="dark"]) .quiz-progress-label,
+:where(:root[data-theme="dark"]) .quiz-hint {
+  color: #aaa;
+}
+:where(:root[data-theme="dark"]) .quiz-card {
+  background: #1f1f1f;
+}
+:where(:root[data-theme="dark"]) .quiz-answer-row {
+  background: #111;
+}
+:where(:root[data-theme="dark"]) .quiz-card .quiz-answer-row {
+  background: #111;
+}
+:where(:root[data-theme="dark"]) .quiz-answer-label {
+  color: #999;
+}
+:where(:root[data-theme="dark"]) .quiz-timer-label {
+  color: #aaa;
+}
+:where(:root[data-theme="dark"]) .quiz-answer-input {
+  background: #111;
+  border-color: #333;
+  color: #eee;
+}
+:where(:root[data-theme="dark"]) .auth-header p {
+  color: #aaa;
+}
+:where(:root[data-theme="dark"]) .auth-divider {
+  color: #999;
+}
+:where(:root[data-theme="dark"]) .auth-divider::before,
+:where(:root[data-theme="dark"]) .auth-divider::after {
+  border-top-color: #333;
+}
+:where(:root[data-theme="dark"]) .password-rules {
+  color: #aaa;
+}
+:where(:root[data-theme="dark"]) .password-rule-met {
+  color: #4ade80;
+}
+:where(:root[data-theme="dark"]) .account-details dt {
+  color: #aaa;
+}
+:where(:root[data-theme="dark"]) .account-list-item {
+  background: #111;
+}
+:where(:root[data-theme="dark"]) .audit-filters select,
+:where(:root[data-theme="dark"]) .audit-filters input {
+  background: #111;
+  border-color: #333;
+  color: #eee;
+}
+:where(:root[data-theme="dark"]) .words-scroll {
+  border-color: #333;
+}
+:where(:root[data-theme="dark"]) .word-pager-btn {
+  background: #2a2a2a;
+  color: #eee;
+}
+:where(:root[data-theme="dark"]) .word-pager-jump input {
+  background: #111;
+  border-color: #333;
+  color: #eee;
+}
+:where(:root[data-theme="dark"]) .user-tag-disabled {
+  color: #fca5a5;
+  background: #3b1515;
+}
+:where(:root[data-theme="dark"]) .word-page-size select {
+  background: #111;
+  border-color: #333;
+  color: #eee;
 }

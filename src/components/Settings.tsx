@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { Difficulty, TypingQuizSettings } from "../lib/typingQuizSettings";
 import {
   DEFAULT_TYPING_QUIZ_SETTINGS,
@@ -6,11 +6,23 @@ import {
   MIN_SECONDS,
   clampSeconds,
 } from "../lib/typingQuizSettings";
+import type { ThemePreference } from "../lib/theme";
+import type { SessionUser } from "../lib/authClient";
+import AccountSettings from "./AccountSettings";
 
 interface Props {
   settings: TypingQuizSettings;
   onChange: (settings: TypingQuizSettings) => void;
+  themePreference: ThemePreference;
+  onThemePreferenceChange: (preference: ThemePreference) => void;
+  user: SessionUser;
 }
+
+const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
+  { value: "system", label: "System" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+];
 
 const WORD_TIMER_FIELDS: { difficulty: Difficulty; label: string }[] = [
   { difficulty: "easy", label: "Easy" },
@@ -50,13 +62,9 @@ function fromDraft(draft: Draft, current: TypingQuizSettings): TypingQuizSetting
   };
 }
 
-function Settings({ settings, onChange }: Props) {
+function Settings({ settings, onChange, themePreference, onThemePreferenceChange, user }: Props) {
   const [draft, setDraft] = useState<Draft>(() => toDraft(settings));
   const [message, setMessage] = useState<string | null>(null);
-
-  useEffect(() => {
-    setDraft(toDraft(settings));
-  }, [settings]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -81,68 +89,93 @@ function Settings({ settings, onChange }: Props) {
   };
 
   return (
-    <form className="word-form" onSubmit={handleSubmit}>
-      <h2>Typing Quiz timers</h2>
+    <div className="settings">
+      <section className="word-form" aria-labelledby="appearance-heading">
+        <h2 id="appearance-heading">Appearance</h2>
+        <div className="quiz-difficulty-select" role="radiogroup" aria-label="Theme">
+          {THEME_OPTIONS.map(({ value, label }) => (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={themePreference === value}
+              className={`quiz-difficulty-btn${themePreference === value ? " quiz-difficulty-btn-active" : ""}`}
+              onClick={() => onThemePreferenceChange(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <p className="word-form-hint">
+          System follows your device's light/dark setting. Saved to your account.
+        </p>
+      </section>
 
-      <p className="word-form-hint">Seconds to answer each word</p>
-      <div className="word-form-grid settings-grid">
-        {WORD_TIMER_FIELDS.map(({ difficulty, label }) => (
-          <label key={difficulty}>
-            {label}
-            <input
-              {...numberInputProps}
-              value={draft.wordSeconds[difficulty]}
-              onChange={(e) => {
-                setMessage(null);
-                setDraft((d) => ({
-                  ...d,
-                  wordSeconds: { ...d.wordSeconds, [difficulty]: e.target.value },
-                }));
-              }}
-            />
-          </label>
-        ))}
-      </div>
+      <form className="word-form" onSubmit={handleSubmit}>
+        <h2>Quiz timers</h2>
 
-      <label>
-        Overall time per word{" "}
-        <span className="word-form-hint">
-          (whole-quiz budget = this × number of words)
-        </span>
-        <input
-          {...numberInputProps}
-          value={draft.overallSecondsPerWord}
-          onChange={(e) => {
-            setMessage(null);
-            setDraft((d) => ({ ...d, overallSecondsPerWord: e.target.value }));
-          }}
-        />
-      </label>
+        <p className="word-form-hint">Seconds to answer each word</p>
+        <div className="word-form-grid settings-grid">
+          {WORD_TIMER_FIELDS.map(({ difficulty, label }) => (
+            <label key={difficulty}>
+              {label}
+              <input
+                {...numberInputProps}
+                value={draft.wordSeconds[difficulty]}
+                onChange={(e) => {
+                  setMessage(null);
+                  setDraft((d) => ({
+                    ...d,
+                    wordSeconds: { ...d.wordSeconds, [difficulty]: e.target.value },
+                  }));
+                }}
+              />
+            </label>
+          ))}
+        </div>
 
-      <label>
-        Auto-advance after reveal{" "}
-        <span className="word-form-hint">(seconds the answer stays on screen)</span>
-        <input
-          {...numberInputProps}
-          value={draft.autoAdvanceSeconds}
-          onChange={(e) => {
-            setMessage(null);
-            setDraft((d) => ({ ...d, autoAdvanceSeconds: e.target.value }));
-          }}
-        />
-      </label>
+        <label>
+          Overall time per word{" "}
+          <span className="word-form-hint">
+            (whole-quiz budget = this × number of words)
+          </span>
+          <input
+            {...numberInputProps}
+            value={draft.overallSecondsPerWord}
+            onChange={(e) => {
+              setMessage(null);
+              setDraft((d) => ({ ...d, overallSecondsPerWord: e.target.value }));
+            }}
+          />
+        </label>
 
-      {message && <p className="message">{message}</p>}
+        <label>
+          Auto-advance after reveal{" "}
+          <span className="word-form-hint">(seconds the answer stays on screen)</span>
+          <input
+            {...numberInputProps}
+            value={draft.autoAdvanceSeconds}
+            onChange={(e) => {
+              setMessage(null);
+              setDraft((d) => ({ ...d, autoAdvanceSeconds: e.target.value }));
+            }}
+          />
+        </label>
 
-      <div className="word-form-actions">
-        <button type="submit" className="btn btn-primary">
-          Save settings
-        </button>
-        <button type="button" className="btn btn-secondary" onClick={resetToDefaults}>
-          Reset to defaults
-        </button>
-      </div>
-    </form>
+        {message && <p className="message">{message}</p>}
+
+        <div className="word-form-actions">
+          <button type="submit" className="btn btn-primary">
+            Save settings
+          </button>
+          <button type="button" className="btn btn-secondary" onClick={resetToDefaults}>
+            Reset to defaults
+          </button>
+        </div>
+      </form>
+
+      <AccountSettings user={user} />
+    </div>
   );
 }
 
