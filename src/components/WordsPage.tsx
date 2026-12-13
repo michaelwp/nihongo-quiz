@@ -306,19 +306,19 @@ function WordsPage({
         <aside className="words-editor">
           <form className="word-form" onSubmit={handleSubmit}>
             <label>
-              English <span className="word-form-hint">(comma-separate multiple)</span>
+              English <span className="word-form-hint">(separate multiple with ;)</span>
               <input
                 ref={englishInputRef}
                 value={english}
                 onChange={(e) => setEnglish(e.target.value)}
-                placeholder="cat, kitty"
+                placeholder="cat; kitty"
                 lang="en"
                 autoCapitalize="none"
               />
             </label>
             <label>
-              Hiragana / Katakana <span className="word-form-hint">(comma-separate multiple)</span>
-              <KanaInput value={kana} onValueChange={setKana} placeholder="ねこ, ネコ" />
+              Hiragana / Katakana <span className="word-form-hint">(separate multiple with ;)</span>
+              <KanaInput value={kana} onValueChange={setKana} placeholder="ねこ; ネコ" />
             </label>
             <p className="word-form-hint">
               Type romaji for kana: neko → ねこ, NEKO → ネコ (nn for ん before a vowel, e.g.

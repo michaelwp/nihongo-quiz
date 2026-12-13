@@ -79,7 +79,7 @@ Choices are saved to your account (the audit trail records which words were disa
 
 **Admins only**
 
-- **Add / edit form** beside the list (top-aligned, on the left; stacked above the list on narrow screens) — **English** (one or more meanings, comma-separated, e.g. `front, before`) and **Hiragana / Katakana** (readings, comma-separated, any mix, e.g. `ねこ, ネコ`), then **Add word**. Both are required. The quiz shows all the English meanings as the prompt. Each English meaning can belong to only one word (case-insensitive). A new word goes into everyone's quiz, and the list jumps to the last page to show it.
+- **Add / edit form** beside the list (top-aligned, on the left; stacked above the list on narrow screens) — **English** (one or more meanings, separated by `;`, e.g. `front; before`) and **Hiragana / Katakana** (readings, separated by `;`, any mix, e.g. `ねこ; ネコ`), then **Add word**. Both are required. The quiz shows all the English meanings as the prompt. Each English meaning can belong to only one word (case-insensitive). A new word goes into everyone's quiz, and the list jumps to the last page to show it.
 - **Edit** on any word loads it into the form (**Save changes** or **Cancel**); **Delete** on every word, plus **Delete** for selected words. Deleting asks first, since it removes the word for everyone. If another admin deletes a word while you're editing it, *Save changes* says so and keeps what you typed — *Add word* adds it back.
 - The server enforces the one-meaning-one-word rule as well, so a save can never store two words sharing an English meaning.
 - **Export JSON / Import JSON** (under the form) — see [File format](#file-format). Importing replaces the whole shared list, so it first shows what will change (new / changed / deleted words) and asks to confirm; a file with no usable words is rejected.
@@ -117,7 +117,7 @@ A JSON list, one entry per word:
 
 A web page can't switch your device's keyboard, so the kana text boxes — the admin's **Hiragana / Katakana** field and the quiz's **answer** box — convert romaji as you type instead (using [WanaKana](https://wanakana.com)):
 
-- `neko` → ねこ, and capitals give katakana: `NEKO` → ネコ. Commas stay commas, for lists.
+- `neko` → ねこ, and capitals give katakana: `NEKO` → ネコ. Semicolons stay semicolons, for lists.
 - Kana typed with a Japanese keyboard passes through unchanged.
 - Like a Japanese keyboard, `nn` makes ん, so before a vowel or another n type `nn` (`minnna` → みんな, or `min'na`). A lone trailing `n` becomes ん when you leave the box or submit (`hon` → ほん).
 - English boxes are marked as English and kana boxes as Japanese, which helps some phone keyboards pick the right language.
@@ -212,7 +212,8 @@ Apple `container` has no compose, so the Makefile creates a network and volumes 
 
 MongoDB collections:
 
-- `word_lists` — one document (`_id: "shared"`) holding the words and a `version` number.
+- `words` — one record per word: `_id` is the word's id, plus `english`, `kana`, and a `position` that keeps the list's order.
+- `word_list_meta` — one document (`_id: "words"`) with the list's `version` number, bumped on every save so two admins can't overwrite each other. (Older installs kept every word in an array in a single `word_lists` document; on start the server moves them into `words` and deletes that document.)
 - `user_settings` — one document per account (theme, timers, answer mode, words per page, and `disabledWordIds` / `skippedWordIds` — their own quiz words).
 - `legacy_word_prefs` — temporary: quiz choices from before they were personal (shared per-word flags), kept until an admin account takes them over as its own on its next visit, then deleted.
 - `login_lockouts` — wrong-password counts and locks per email (forgotten after 30 days without failures).

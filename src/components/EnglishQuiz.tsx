@@ -417,8 +417,17 @@ function EnglishQuiz({ words, hasAnyWords, settings, mode, onModeChange, onFinis
   // isQuizActive, so a mid-quiz Intermediate/Hard restart — which cycles
   // "revealed" -> "countdown" without isQuizActive ever going false — still
   // restarts this timer instead of letting it keep counting down.
+  // A correct answer earns a breather: the overall clock holds while its
+  // reveal screen is up and picks up again from the same second once the
+  // next word starts.
+  const overallHeld = phase === "revealed" && roundCorrect;
+
   useEffect(() => {
     if (!isQuizActive || paused) return;
+    if (overallHeld) {
+      overallResumeRef.current = overallSecondsLeft;
+      return;
+    }
     clearOverallTimer();
     let remaining =
       overallResumeRef.current ?? settings.overallSecondsPerWord * queueRef.current.length;
@@ -434,7 +443,7 @@ function EnglishQuiz({ words, hasAnyWords, settings, mode, onModeChange, onFinis
     }, 1000);
     return clearOverallTimer;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isQuizActive, quizRunId, paused]);
+  }, [isQuizActive, quizRunId, paused, overallHeld]);
 
   // Focus the Next word/Finish/Restart button as soon as the answer is
   // revealed, so pressing Enter immediately acts without needing to click.

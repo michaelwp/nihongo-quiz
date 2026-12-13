@@ -6,9 +6,12 @@ export interface VocabularyEntry {
   kana: string[];
 }
 
-/** How a word is shown and named: its English meanings, comma-separated. */
+/** Separates multiple meanings/readings in form fields and labels. Commas are left alone — meanings can contain them. */
+export const LIST_SEPARATOR = ";";
+
+/** How a word is shown and named: its English meanings, semicolon-separated. */
 export function wordLabel(word: Pick<VocabularyEntry, "english">): string {
-  return word.english.join(", ");
+  return formatReadings(word.english);
 }
 
 /** Case-insensitive key for comparing English meanings. */
@@ -84,17 +87,20 @@ export function createVocabularyId(): string {
     : `voc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-/** Splits a comma-separated form field (English or Hiragana / Katakana) into individual values. */
+/**
+ * Splits a semicolon-separated form field (English or Hiragana / Katakana)
+ * into individual values. A full-width "；" (from a Japanese keyboard) counts too.
+ */
 export function parseReadingsInput(text: string): string[] {
   return text
-    .split(",")
+    .split(/[;；]/)
     .map((s) => s.trim())
     .filter(Boolean);
 }
 
-/** Joins a list of values back into the comma-separated form a text input shows. */
+/** Joins a list of values back into the semicolon-separated form a text input shows. */
 export function formatReadings(readings: string[]): string {
-  return readings.join(", ");
+  return readings.join(`${LIST_SEPARATOR} `);
 }
 
 /** A list of non-empty, trimmed, de-duplicated strings from a value or an array of values. */

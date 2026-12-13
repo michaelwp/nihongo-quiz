@@ -17,8 +17,15 @@ import {
   promoteConfiguredAdmins,
   seedInitialAdmin,
 } from "./auth.ts";
-import { legacyWordPrefs, mongo, userSettings, wordLists } from "./db.ts";
-import type { WordListDoc } from "./db.ts";
+import {
+  legacyWordLists,
+  legacyWordPrefs,
+  mongo,
+  userSettings,
+  wordListMeta,
+  wordRecords,
+} from "./db.ts";
+import type { WordDoc } from "./db.ts";
 import { env } from "./env.ts";
 import { audit, flushAudit, queryAudit, startAuditFiles } from "./audit.ts";
 import { apiLimiter, quizEventLimiter, writeLimiter } from "./rateLimits.ts";
@@ -136,10 +143,38 @@ function requireAdmin(_req: Request, res: Response, next: NextFunction) {
   next();
 }
 
-async function currentWordList(): Promise<Pick<WordListDoc, "words" | "version">> {
-  const doc = await wordLists.findOne({ _id: "shared" });
+/** A word as stored: one record per word, `_id` being the word's id. */
+function toWordDoc(word: VocabularyEntry, position: number, now: Date): WordDoc {
+  return { _id: word.id, english: word.english, kana: word.kana, position, updatedAt: now };
+}
+
+async function currentWordList(): Promise<{ words: VocabularyEntry[]; version: number }> {
+  const [meta, docs] = await Promise.all([
+    wordListMeta.findOne({ _id: "words" }),
+    wordRecords.find({}).sort({ position: 1, _id: 1 }).toArray(),
+  ]);
   // Read through the coercer so any older-shaped words still come out right.
-  return { words: coerceEntries(doc?.words ?? []), version: doc?.version ?? 0 };
+  const words = coerceEntries(docs.map(({ _id, english, kana }) => ({ id: _id, english, kana })));
+  return { words, version: meta?.version ?? 0 };
+}
+
+/**
+ * Makes the stored records match `list`: upserts every word (with its new
+ * position) and deletes the ones no longer in it. Unchanged words are
+ * still rewritten, which is cheap at this list's size and keeps it simple.
+ */
+async function writeWordRecords(list: VocabularyEntry[]): Promise<void> {
+  const now = new Date();
+  const ids = list.map((w) => w.id);
+  if (list.length) {
+    await wordRecords.bulkWrite(
+      list.map((w, i) => ({
+        replaceOne: { filter: { _id: w.id }, replacement: toWordDoc(w, i, now), upsert: true },
+      })),
+      { ordered: false },
+    );
+  }
+  await wordRecords.deleteMany({ _id: { $nin: ids } });
 }
 
 /**
@@ -177,14 +212,12 @@ app.put("/api/words", requireUser, requireAdmin, async (req, res) => {
     }
   }
   const before = await currentWordList();
-  const updated = await wordLists.findOneAndUpdate(
-    { _id: "shared", version: baseVersion },
+  // Claiming the next version is the atomic check: only one save can move
+  // the counter on from `baseVersion`, and only that save writes the words.
+  const updated = await wordListMeta.findOneAndUpdate(
+    { _id: "words", version: baseVersion },
     {
-      $set: {
-        words: cleaned,
-        updatedAt: new Date(),
-        updatedBy: (res.locals.user as SessionUser).id,
-      },
+      $set: { updatedAt: new Date(), updatedBy: user.id },
       $inc: { version: 1 },
     },
     { returnDocument: "after" },
@@ -203,6 +236,7 @@ app.put("/api/words", requireUser, requireAdmin, async (req, res) => {
     });
     return;
   }
+  await writeWordRecords(cleaned);
   audit({
     action: "words.updated",
     outcome: "success",
@@ -544,23 +578,31 @@ async function stashLegacyPrefs(prefs: WordPrefs | null): Promise<void> {
 }
 
 /**
- * Quiz choices used to be flags on each shared word. Moves them out (to
- * become the admin's own choices) and strips them from the shared list.
+ * The list used to be one `_id: "shared"` document holding every word in an
+ * array. Moves those words into their own records (keeping the version
+ * number), hands any old per-word quiz flags to the admin, then deletes the
+ * old document.
  */
-async function migrateSharedQuizFlags(): Promise<void> {
-  const doc = await wordLists.findOne({ _id: "shared" });
+async function migrateLegacyWordList(): Promise<void> {
+  const doc = await legacyWordLists.findOne({ _id: "shared" });
   if (!doc) return;
-  const prefs = extractLegacyPrefs(doc.words);
-  if (prefs) await stashLegacyPrefs(prefs);
-  // Also brings words saved with a single English string up to the
-  // meanings-list shape (and drops the old flags).
-  const words = coerceEntries(doc.words);
-  if (JSON.stringify(words) === JSON.stringify(doc.words)) return;
-  await wordLists.updateOne(
-    { _id: "shared" },
-    { $set: { words, updatedAt: new Date() }, $inc: { version: 1 } },
-  );
-  console.log(`[migrate] Updated the stored word list to the current format (${words.length} words).`);
+  const legacy = Array.isArray(doc.words) ? doc.words : [];
+  // Quiz choices used to be flags on each shared word; they become the
+  // admin's own choices. The coercer also brings single-string English
+  // meanings up to the list shape and drops the old flags.
+  await stashLegacyPrefs(extractLegacyPrefs(legacy));
+  const list = coerceEntries(legacy);
+  if (!(await wordListMeta.findOne({ _id: "words" }))) {
+    await writeWordRecords(list);
+    await wordListMeta.insertOne({
+      _id: "words",
+      version: (doc.version ?? 0) + 1,
+      updatedAt: new Date(),
+      updatedBy: null,
+    });
+    console.log(`[migrate] Moved ${list.length} words into their own records.`);
+  }
+  await legacyWordLists.deleteOne({ _id: "shared" });
 }
 
 /**
@@ -568,29 +610,24 @@ async function migrateSharedQuizFlags(): Promise<void> {
  * data/vocabulary.json if it's there so no existing words are lost.
  */
 async function seedWordList(): Promise<void> {
-  if (await wordLists.findOne({ _id: "shared" })) return;
+  if (await wordListMeta.findOne({ _id: "words" })) return;
   const legacyFile = path.resolve("data/vocabulary.json");
-  let words: WordListDoc["words"] = [];
+  let list: VocabularyEntry[] = [];
   if (existsSync(legacyFile)) {
     try {
       const parsed: unknown = JSON.parse(readFileSync(legacyFile, "utf-8"));
       if (Array.isArray(parsed)) {
-        words = coerceEntries(parsed);
+        list = coerceEntries(parsed);
         await stashLegacyPrefs(extractLegacyPrefs(parsed));
       }
-      console.log(`[seed] Imported ${words.length} words from data/vocabulary.json`);
+      console.log(`[seed] Imported ${list.length} words from data/vocabulary.json`);
     } catch (err) {
       // Start with an empty list rather than not at all; the file is left as is.
       console.error("[seed] Couldn't read data/vocabulary.json — starting with no words:", err);
     }
   }
-  await wordLists.insertOne({
-    _id: "shared",
-    words,
-    version: 1,
-    updatedAt: new Date(),
-    updatedBy: null,
-  });
+  await writeWordRecords(list);
+  await wordListMeta.insertOne({ _id: "words", version: 1, updatedAt: new Date(), updatedBy: null });
 }
 
 await mongo.connect();
@@ -599,8 +636,8 @@ await ensureLockoutIndexes();
 await ensureResetRequestIndexes();
 await ensureUserEmailIndex();
 await capSessionLifetimes();
+await migrateLegacyWordList();
 await seedWordList();
-await migrateSharedQuizFlags();
 await promoteConfiguredAdmins();
 await seedInitialAdmin();
 const server = app.listen(env.port, () => {
