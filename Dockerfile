@@ -19,7 +19,7 @@ COPY --from=build /app/dist ./dist
 COPY server ./server
 # The server shares validation/types with the web app.
 COPY src/lib ./src/lib
-# Audit trail log files (mount a volume here to keep them).
+# Old audit log files from earlier versions are imported from here on start.
 RUN mkdir -p /app/logs/audit && chown -R node:node /app/logs
 USER node
 EXPOSE 3001

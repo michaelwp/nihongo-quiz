@@ -111,7 +111,7 @@ A JSON list, one entry per word:
   - **Delete** — permanently removes the account with its passkeys, sessions, settings and sign-in lock state (asks first).
   - Locked accounts show when the lock ends, with an **Unlock** button; accounts with recent wrong passwords show how many.
   - Safeguards: you can't make yourself a member, or disable or delete yourself, or change your own email here; accounts listed in `ADMIN_EMAILS` / `INITIAL_ADMIN_EMAIL` can't be demoted, disabled, deleted or have their email changed from the page (change the config instead), and an existing account can't be given one of those addresses (confirming it would make the account an admin). Better Auth's "impersonate a user" feature is switched off. Non-admins are refused on every admin endpoint before anything else is checked. Every action is in the audit trail.
-- **Audit trail** — every sign-up, email confirmation, sign-in (password or passkey, including failed attempts), sign-out, password change, passkey added/removed, role change, word list edit (which words were added, removed or changed), settings change (each field's old → new value) and finished quiz (score, difficulty, mode — guests too). Each row has who, when and the client IP. Filter by action type or email; *Load older entries* pages back. The trail is kept in log files on the server, not in the database: `logs/audit/audit-YYYY-MM-DD.jsonl` (one file per UTC day, one JSON entry per line; set `AUDIT_LOG_DIR` to move it; `make audit-tail` follows today's file). Recording is fire-and-forget: it never slows down or fails the action being recorded. Entries are kept for about 3 months (90 days) — older day files are deleted automatically. (An `audit_log` collection left over from earlier versions is moved into the files on start, then dropped.)
+- **Audit trail** — every sign-up, email confirmation, sign-in (password or passkey, including failed attempts), sign-out, password change, passkey added/removed, role change, word list edit (which words were added, removed or changed), settings change (each field's old → new value) and finished quiz (score, difficulty, mode — guests too). Each row has who, when and the client IP. Filter by action type or email; *Load older entries* pages back. The trail is kept in MongoDB, in the `audit_log` collection (`make audit-tail` shows the newest entries). Recording is fire-and-forget: it never slows down or fails the action being recorded. Entries are kept for one month (30 days): a TTL index on `at` makes MongoDB delete older ones by itself. (Log files from earlier versions, `logs/audit/audit-*.jsonl` or `AUDIT_LOG_DIR`, are imported on start and then deleted.)
 
 ### Typing kana without switching keyboards
 
@@ -177,7 +177,7 @@ Both setups run three containers: the app (API + built web app on one port), Mon
 | App | http://localhost:8080 | http://localhost:8080 |
 | Emails (Mailpit) | http://localhost:8025 | http://localhost:8025 |
 | Logs | `make docker-logs` | `make container-logs` |
-| Audit log file (today) | `make docker-audit` | `make container-audit` |
+| Newest audit entries | `make docker-audit` | `make container-audit` |
 | Stop (keeps data) | `make docker-down` | `make container-down` |
 | Delete everything incl. database and audit logs | `make docker-clean` | `make container-clean` |
 
@@ -219,8 +219,7 @@ MongoDB collections:
 - `login_lockouts` — wrong-password counts and locks per email (forgotten after 30 days without failures).
 - `password_reset_requests` — when each address last asked for a reset link, for the one-per-minute limit (auto-deleted after an hour).
 - `user`, `session`, `account`, `passkey`, `verification` — managed by Better Auth (plus a unique index on `user.email`, added at startup).
-
-The audit trail is not in MongoDB: it's in `logs/audit/` (or `AUDIT_LOG_DIR`), one `audit-YYYY-MM-DD.jsonl` file per UTC day, deleted after 90 days.
+- `audit_log` — the audit trail; a TTL index on `at` deletes entries after 30 days.
 
 Words are stored as:
 
@@ -240,7 +239,7 @@ server/
   rateLimits.ts   Per-IP limits for the app's API
   lockout.ts      Escalating account lockout after wrong passwords
   auth.ts         Better Auth: email/password rules, email confirmation, passkeys, roles, first admin
-  audit.ts        Audit trail: daily log files, 90-day retention, queries
+  audit.ts        Audit trail: MongoDB `audit_log`, 30-day TTL, queries
   mail.ts         Confirmation and password reset emails (SMTP, or printed to the log)
   db.ts, env.ts   MongoDB collections and configuration
 src/

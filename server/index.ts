@@ -27,7 +27,7 @@ import {
 } from "./db.ts";
 import type { WordDoc } from "./db.ts";
 import { env } from "./env.ts";
-import { audit, flushAudit, queryAudit, startAuditFiles } from "./audit.ts";
+import { audit, flushAudit, queryAudit, startAudit } from "./audit.ts";
 import { apiLimiter, quizEventLimiter, writeLimiter } from "./rateLimits.ts";
 import { clearLockout, ensureLockoutIndexes, listLockouts } from "./lockout.ts";
 import { normalizeEmail, validateEmail } from "../src/lib/authRules.ts";
@@ -631,7 +631,7 @@ async function seedWordList(): Promise<void> {
 }
 
 await mongo.connect();
-await startAuditFiles();
+await startAudit();
 await ensureLockoutIndexes();
 await ensureResetRequestIndexes();
 await ensureUserEmailIndex();

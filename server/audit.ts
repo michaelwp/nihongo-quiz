@@ -1,12 +1,13 @@
-import { appendFile, mkdir, readFile, readdir, rename, unlink, writeFile } from "node:fs/promises";
+import { readFile, readdir, rmdir, unlink } from "node:fs/promises";
 import path from "node:path";
-import { ObjectId } from "mongodb";
+import { MongoServerError, ObjectId } from "mongodb";
+import type { AnyBulkWriteOperation } from "mongodb";
 import { db } from "./db.ts";
 import { env } from "./env.ts";
 
 /**
- * One entry of the audit trail. Written by the server only — never by a
- * client. Stored as one JSON line in the log file of the (UTC) day it happened.
+ * One entry of the audit trail, as the admin page receives it. Written by the
+ * server only — never by a client.
  */
 export interface AuditEntry {
   /** Sortable and unique: ids grow with time, so newer entries have bigger ids. */
@@ -24,30 +25,18 @@ export interface AuditEntry {
   ip: string | null;
 }
 
-/** About three months; older day files are deleted. */
-export const RETENTION_DAYS = 90;
+/** How an entry is stored in the `audit_log` collection. */
+type AuditDoc = Omit<AuditEntry, "id" | "at"> & { _id: ObjectId; at: Date };
+
+/** About one month. MongoDB's TTL monitor deletes older entries by itself. */
+export const RETENTION_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
+const RETENTION_SECONDS = RETENTION_DAYS * 24 * 60 * 60;
 
-const FILE_PATTERN = /^audit-(\d{4}-\d{2}-\d{2})\.jsonl$/;
-const ID_PATTERN = /^[0-9a-f]{24}$/;
+const auditLog = db.collection<AuditDoc>("audit_log");
 
-const dayOf = (at: Date) => at.toISOString().slice(0, 10);
-const fileForDay = (day: string) => path.join(env.auditLogDir, `audit-${day}.jsonl`);
-
-/** Appends run one after another, so lines stay in order. */
-let fileQueue: Promise<void> = Promise.resolve();
-
-function appendLine(file: string, line: string): void {
-  fileQueue = fileQueue
-    .then(() => appendFile(file, line))
-    .catch(async (err: NodeJS.ErrnoException) => {
-      // The folder was removed while running: make it again and retry once.
-      if (err.code !== "ENOENT") throw err;
-      await mkdir(env.auditLogDir, { recursive: true });
-      await appendFile(file, line);
-    })
-    .catch((err) => console.error("[audit] could not write to", file, err));
-}
+/** Writes still in flight, so shutdown and queries can wait for them. */
+const pending = new Set<Promise<unknown>>();
 
 /**
  * Records an action, fire and forget: it returns at once and never throws,
@@ -55,99 +44,75 @@ function appendLine(file: string, line: string): void {
  * write is only printed.
  */
 export function audit(entry: Omit<AuditEntry, "id" | "at">): void {
-  const now = new Date();
-  const row: AuditEntry = { id: new ObjectId().toHexString(), at: now.toISOString(), ...entry };
-  appendLine(fileForDay(dayOf(now)), JSON.stringify(row) + "\n");
+  const doc: AuditDoc = { _id: new ObjectId(), at: new Date(), ...entry };
+  const write = auditLog
+    .insertOne(doc)
+    .catch((err) => console.error("[audit] could not record", doc.action, err))
+    .finally(() => pending.delete(write));
+  pending.add(write);
 }
 
 /** Waits for audit writes still in progress — called before the server exits. */
 export async function flushAudit(): Promise<void> {
-  await fileQueue;
+  await Promise.allSettled([...pending]);
 }
 
-/** One day file's entries, oldest first. Unreadable lines are skipped. */
-async function readDay(day: string): Promise<AuditEntry[]> {
-  let text: string;
+/**
+ * Expires entries RETENTION_DAYS after `at`. If the index already exists with
+ * another lifetime (e.g. after changing RETENTION_DAYS), it's updated in place.
+ */
+async function ensureRetentionIndex(): Promise<void> {
   try {
-    text = await readFile(fileForDay(day), "utf8");
+    await auditLog.createIndex({ at: 1 }, { name: "at_ttl", expireAfterSeconds: RETENTION_SECONDS });
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
-    throw err;
+    if (!(err instanceof MongoServerError) || err.codeName !== "IndexOptionsConflict") throw err;
+    await db.command({
+      collMod: "audit_log",
+      index: { name: "at_ttl", expireAfterSeconds: RETENTION_SECONDS },
+    });
   }
-  const rows: AuditEntry[] = [];
-  for (const line of text.split("\n")) {
-    if (!line) continue;
-    try {
-      const row = JSON.parse(line) as AuditEntry;
-      if (typeof row.id === "string" && typeof row.action === "string") rows.push(row);
-    } catch {
-      // A line cut short (e.g. the disk filled up) — skip it.
-    }
-  }
-  return rows;
 }
 
-/** The days that have a log file, newest first. */
-async function listDays(): Promise<string[]> {
-  const names = await readdir(env.auditLogDir).catch(() => [] as string[]);
-  return names
-    .map((name) => FILE_PATTERN.exec(name)?.[1])
-    .filter((day): day is string => Boolean(day))
-    .sort()
-    .reverse();
-}
-
-/** Deletes day files older than the retention period. */
-async function pruneAuditFiles(): Promise<void> {
-  const oldestKept = dayOf(new Date(Date.now() - RETENTION_DAYS * DAY_MS));
-  for (const day of await listDays()) {
-    if (day < oldestKept) {
-      await unlink(fileForDay(day)).catch((err) => console.error("[audit] could not delete", day, err));
-    }
-  }
-}
+const FILE_PATTERN = /^audit-\d{4}-\d{2}-\d{2}\.jsonl$/;
+const ID_PATTERN = /^[0-9a-f]{24}$/;
 
 /**
- * The audit trail used to be kept in MongoDB (`audit_log`). Moves any rows
- * still there into the day files (merged with what the files already have,
- * without duplicates), then drops the collection.
+ * Earlier versions kept the trail in day files (`logs/audit/audit-*.jsonl`).
+ * Imports the entries still within the retention period (skipping any
+ * already imported), then deletes the files.
  */
-async function moveDatabaseRowsToFiles(): Promise<void> {
-  if (!(await db.listCollections({ name: "audit_log" }).hasNext())) return;
-  const collection = db.collection<Omit<AuditEntry, "id" | "at"> & { _id: ObjectId; at: Date }>("audit_log");
-  const oldestKept = dayOf(new Date(Date.now() - RETENTION_DAYS * DAY_MS));
-  const byDay = new Map<string, AuditEntry[]>();
-  let moved = 0;
-  for await (const { _id, at, ...rest } of collection.find().sort({ _id: 1 })) {
-    const day = dayOf(at);
-    if (day < oldestKept) continue;
-    const rows = byDay.get(day) ?? [];
-    rows.push({ id: _id.toHexString(), at: at.toISOString(), ...rest });
-    byDay.set(day, rows);
-    moved++;
+async function importLegacyFiles(): Promise<void> {
+  const dir = env.auditLogDir;
+  const names = (await readdir(dir).catch(() => [] as string[])).filter((name) => FILE_PATTERN.test(name));
+  if (names.length === 0) return;
+  const oldestKept = Date.now() - RETENTION_DAYS * DAY_MS;
+  let imported = 0;
+  for (const name of names) {
+    const file = path.join(dir, name);
+    const ops: AnyBulkWriteOperation<AuditDoc>[] = [];
+    for (const line of (await readFile(file, "utf8")).split("\n")) {
+      if (!line) continue;
+      try {
+        const { id, at, ...rest } = JSON.parse(line) as AuditEntry;
+        const when = new Date(at);
+        if (!ID_PATTERN.test(id) || typeof rest.action !== "string" || !(when.getTime() >= oldestKept)) continue;
+        const doc: AuditDoc = { _id: new ObjectId(id), at: when, ...rest };
+        ops.push({ updateOne: { filter: { _id: doc._id }, update: { $setOnInsert: doc }, upsert: true } });
+      } catch {
+        // A line cut short (e.g. the disk filled up) — skip it.
+      }
+    }
+    if (ops.length > 0) imported += (await auditLog.bulkWrite(ops, { ordered: false })).upsertedCount;
+    await unlink(file);
   }
-  for (const [day, rows] of byDay) {
-    const merged = new Map((await readDay(day)).map((row) => [row.id, row]));
-    for (const row of rows) merged.set(row.id, row);
-    const lines = [...merged.values()].sort((a, b) => (a.id < b.id ? -1 : 1)).map((row) => JSON.stringify(row) + "\n");
-    // Written aside and swapped in, so a crash can't leave half a file.
-    const temp = `${fileForDay(day)}.tmp`;
-    await writeFile(temp, lines.join(""));
-    await rename(temp, fileForDay(day));
-  }
-  await collection.drop();
-  console.log(`[audit] Moved ${moved} audit entries from the database to ${env.auditLogDir}`);
+  await rmdir(dir).catch(() => {}); // only if now empty
+  console.log(`[audit] Imported ${imported} audit entries from ${dir} into the database`);
 }
 
-/**
- * Creates the log folder, moves any old database rows into it, and deletes
- * expired files now and then every few hours. Needs the database connected.
- */
-export async function startAuditFiles(): Promise<void> {
-  await mkdir(env.auditLogDir, { recursive: true });
-  await moveDatabaseRowsToFiles();
-  await pruneAuditFiles();
-  setInterval(() => void pruneAuditFiles(), 6 * 60 * 60 * 1000).unref();
+/** Sets up the collection's expiry and imports old log files. Needs the database connected. */
+export async function startAudit(): Promise<void> {
+  await ensureRetentionIndex();
+  await importLegacyFiles();
 }
 
 export interface AuditQuery {
@@ -160,26 +125,28 @@ export interface AuditQuery {
   limit: number;
 }
 
-/** Newest first, reading day files back in time until a page is full. */
-export async function queryAudit(query: AuditQuery) {
-  await fileQueue; // include entries still being written
-  const before = query.before && ID_PATTERN.test(query.before) ? query.before : null;
-  const lastDay = before ? dayOf(new ObjectId(before).getTimestamp()) : null;
-  const email = query.email?.toLowerCase();
-  const matches = (row: AuditEntry) =>
-    (!before || row.id < before) &&
-    (!query.action || row.action.startsWith(query.action)) &&
-    (!email ||
-      Boolean(row.actor?.email?.toLowerCase().includes(email)) ||
-      Boolean(row.target?.toLowerCase().includes(email)));
+const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-  const found: AuditEntry[] = [];
-  for (const day of await listDays()) {
-    if (lastDay && day > lastDay) continue;
-    const rows = (await readDay(day)).filter(matches).sort((a, b) => (a.id < b.id ? 1 : -1));
-    found.push(...rows.slice(0, query.limit + 1 - found.length));
-    if (found.length > query.limit) break;
+/** Newest first, one page at a time. */
+export async function queryAudit(query: AuditQuery) {
+  await flushAudit(); // include entries still being written
+  const filter: Record<string, unknown> = {
+    // The TTL monitor runs about once a minute; hide anything already due.
+    at: { $gte: new Date(Date.now() - RETENTION_DAYS * DAY_MS) },
+  };
+  if (query.before && ID_PATTERN.test(query.before)) filter._id = { $lt: new ObjectId(query.before) };
+  if (query.action) filter.action = { $regex: `^${escapeRegex(query.action)}` };
+  if (query.email) {
+    const pattern = { $regex: escapeRegex(query.email), $options: "i" };
+    filter.$or = [{ "actor.email": pattern }, { target: pattern }];
   }
-  const entries = found.slice(0, query.limit);
+  const found = await auditLog
+    .find(filter)
+    .sort({ _id: -1 })
+    .limit(query.limit + 1)
+    .toArray();
+  const entries: AuditEntry[] = found
+    .slice(0, query.limit)
+    .map(({ _id, at, ...rest }) => ({ id: _id.toHexString(), at: at.toISOString(), ...rest }));
   return { entries, nextBefore: found.length > query.limit ? entries[entries.length - 1].id : null };
 }

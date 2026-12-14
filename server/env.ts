@@ -71,6 +71,6 @@ export const env = {
       .filter(Boolean),
   ),
   initialAdmin,
-  /** Folder for the audit trail's daily log files (audit-YYYY-MM-DD.jsonl). */
+  /** Where earlier versions kept the audit trail; any files there are imported into MongoDB on start. */
   auditLogDir: path.resolve(process.env.AUDIT_LOG_DIR || "logs/audit"),
 };

@@ -74,9 +74,8 @@ db-start: ## Start the local MongoDB (Homebrew)
 db-stop: ## Stop the local MongoDB (Homebrew)
 	brew services stop mongodb-community
 
-audit-tail: ## Follow today's audit log file (local server)
-	@mkdir -p logs/audit && touch logs/audit/audit-$$(date -u +%F).jsonl
-	tail -f logs/audit/audit-$$(date -u +%F).jsonl
+audit-tail: ## Show the 20 newest audit entries (local database)
+	mongosh japanese-study-app --quiet --eval 'db.audit_log.find().sort({ _id: -1 }).limit(20)'
 
 db-shell: ## Open a MongoDB shell on the app database
 	mongosh japanese-study-app
@@ -103,8 +102,8 @@ docker-logs: ## Follow the app logs
 docker-ps: ## List the containers
 	docker compose ps
 
-docker-audit: ## Follow today's audit log file
-	docker compose exec app sh -c 'tail -f logs/audit/audit-$$(date -u +%F).jsonl'
+docker-audit: ## Show the 20 newest audit entries
+	docker compose exec mongo mongosh japanese-study-app --quiet --eval 'db.audit_log.find().sort({ _id: -1 }).limit(20)'
 
 docker-shell: ## Open a shell in the app container
 	docker compose exec app sh
@@ -153,8 +152,8 @@ container-down: ## Stop and remove the containers (data volume is kept)
 container-logs: ## Follow the app logs
 	container logs -f $(AC_APP)
 
-container-audit: ## Follow today's audit log file
-	container exec $(AC_APP) sh -c 'tail -f logs/audit/audit-$$(date -u +%F).jsonl'
+container-audit: ## Show the 20 newest audit entries
+	container exec $(AC_MONGO) mongosh japanese-study-app --quiet --eval 'db.audit_log.find().sort({ _id: -1 }).limit(20)'
 
 container-ps: ## List running containers
 	container ls

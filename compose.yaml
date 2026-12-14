@@ -41,7 +41,7 @@ services:
     volumes:
       # Only read on the very first start, to import an existing word list.
       - ./data:/app/data:ro
-      # Audit trail log files (kept 90 days).
+      # Old audit log files, imported into MongoDB on start and then deleted.
       - audit-logs:/app/logs
 
 volumes:
