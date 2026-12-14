@@ -1,4 +1,4 @@
-app = 'nihongo'
+app = 'nihongovoc'
 primary_region = 'sin'
 
 # Built from ./Dockerfile (Vite web app + Express API served by Node).
@@ -11,7 +11,7 @@ primary_region = 'sin'
 [env]
   # Must be the URL people open: sessions, passkeys and the cross-site write
   # check are all tied to it.
-  APP_URL = 'https://nihongo.fly.dev'
+  APP_URL = 'https://nihongovoc.fly.dev'
   # Fly's edge proxy is one hop in front of the app; trust its
   # X-Forwarded-For so rate limits apply per real client, not per proxy.
   TRUST_PROXY = '1'
