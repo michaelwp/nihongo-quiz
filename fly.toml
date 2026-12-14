@@ -1,14 +1,23 @@
 app = 'nihongo'
 primary_region = 'sin'
 
-# Built from ./Dockerfile (frontend + Go binary, distroless image).
+# Built from ./Dockerfile (Vite web app + Express API served by Node).
+# Deployed by .github/workflows/fly-deploy.yml on every push to main.
 [build]
 
-# Non-secret settings. Secrets (MONGODB_URI, optionally INITIAL_ADMIN_PASSWORD)
-# are set with `make fly-secrets` / `fly secrets set`, never in this file.
+# Non-secret settings. Secrets are set with `fly secrets set`, never in this
+# file: BETTER_AUTH_SECRET, MONGODB_URI, SMTP_URL (required in production),
+# and optionally MAIL_FROM, ADMIN_EMAILS, INITIAL_ADMIN_EMAIL/PASSWORD/NAME.
+[env]
+  # Must be the URL people open: sessions, passkeys and the cross-site write
+  # check are all tied to it.
+  APP_URL = 'https://nihongo.fly.dev'
+  # Fly's edge proxy is one hop in front of the app; trust its
+  # X-Forwarded-For so rate limits apply per real client, not per proxy.
+  TRUST_PROXY = '1'
 
 [http_service]
-  internal_port = 8080
+  internal_port = 3001  # matches PORT in the Dockerfile
   force_https = true
   auto_stop_machines = 'stop'
   auto_start_machines = true
